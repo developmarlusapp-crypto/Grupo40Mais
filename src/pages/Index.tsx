@@ -15,22 +15,21 @@ const Index = () => {
           <div className="absolute inset-0 bg-gradient-to-b from-foreground/70 via-foreground/50 to-background" />
         </div>
         <div className="relative z-10 flex flex-col items-center text-center px-6 pt-20 pb-16">
-          <h1 className="text-3xl md:text-5xl font-extrabold text-primary-foreground leading-tight max-w-lg">
-            Um lugar mais seguro para conhecer pessoas 40+
+         <h1 className="text-3xl md:text-5xl font-extrabold text-white leading-tight max-w-2xl">
+            Um lugar mais seguro para<br />conhecer pessoas 40+
           </h1>
           <p className="text-lg md:text-xl text-primary-foreground/80 mt-4 max-w-md">
             Converse livremente. Escolha com calma.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 mt-8 w-full max-w-sm">
-            <Button
-              className="btn-large flex-1 bg-primary text-primary-foreground hover:bg-primary/90 text-lg"
+           <Button
+              className="btn-large flex-1 bg-white text-primary font-bold hover:bg-white/90 text-lg shadow-md"
               onClick={() => navigate("/register")}
             >
               Criar minha conta
             </Button>
             <Button
-              variant="outline"
-              className="btn-large flex-1 border-primary-foreground/40 text-primary-foreground hover:bg-primary-foreground/10 text-lg"
+              className="btn-large flex-1 border-2 border-white text-white font-bold hover:bg-white/20 text-lg"
               onClick={() => navigate("/login")}
             >
               Entrar
@@ -41,7 +40,7 @@ const Index = () => {
 
       {/* Features */}
       <section className="px-6 py-12 max-w-2xl mx-auto">
-        <div className="grid gap-8">
+       <div className="grid sm:grid-cols-3 gap-6">
           <FeatureCard
             icon={<ShieldCheck className="h-10 w-10 text-secondary" />}
             title="Segurança em primeiro lugar"
@@ -73,12 +72,10 @@ const Index = () => {
 };
 
 const FeatureCard = ({ icon, title, description }: { icon: React.ReactNode; title: string; description: string }) => (
-  <div className="card-warm flex items-start gap-4">
-    <div className="shrink-0 mt-1">{icon}</div>
-    <div>
-      <h3 className="text-xl font-bold">{title}</h3>
-      <p className="text-muted-foreground mt-1">{description}</p>
-    </div>
+  <div className="card-warm flex flex-col items-center text-center gap-3">
+    <div>{icon}</div>
+    <h3 className="text-xl font-bold">{title}</h3>
+    <p className="text-muted-foreground text-sm">{description}</p>
   </div>
 );
 
