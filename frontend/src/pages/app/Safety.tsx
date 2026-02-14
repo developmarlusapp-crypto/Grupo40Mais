@@ -1,24 +1,61 @@
-import { useState } from "react";
+// PATH: src/pages/app/Safety.tsx
+import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ShieldCheck, ArrowLeft, Unlock } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-
-const MOCK_BLOCKED = [
-  { id: "99", name: "Fake User" },
-  { id: "98", name: "Spam Bot" },
-];
+import { listBlocks, unblockUser } from "@/services/moderation";
+import { ApiError } from "@/lib/api";
+import { FALLBACK_AVATAR } from "@/lib/avatar";
+import { getUserFromCache } from "@/lib/userCache";
+import { resolvePhotoUrl } from "@/lib/media";
 
 const Safety = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [blocked, setBlocked] = useState(MOCK_BLOCKED);
+
+  const [blockedIds, setBlockedIds] = useState<number[]>([]);
   const [showBlocked, setShowBlocked] = useState(false);
 
-  const unblock = (id: string) => {
-    setBlocked((prev) => prev.filter((u) => u.id !== id));
-    toast({ title: "Usuário desbloqueado" });
+  const load = async () => {
+    try {
+      const res = await listBlocks();
+      setBlockedIds((res.items || []).map((x) => x.blocked_user_id));
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao carregar bloqueados";
+      toast({ title: msg, variant: "destructive" });
+    }
   };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const unblock = async (targetId: number) => {
+    try {
+      await unblockUser(targetId);
+      toast({ title: "Usuário desbloqueado" });
+      await load();
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao desbloquear";
+      toast({ title: msg, variant: "destructive" });
+    }
+  };
+
+  const blockedUsersUI = useMemo(() => {
+    return blockedIds.map((id) => {
+      const c = getUserFromCache(String(id));
+      const rawPhoto = c?.photo || "";
+      return {
+        id,
+        name: c?.name || `Usuário #${id}`,
+        photo: resolvePhotoUrl(rawPhoto) || FALLBACK_AVATAR,
+        age: c?.age || 0,
+        city: c?.city || "—",
+      };
+    });
+  }, [blockedIds]);
 
   return (
     <div className="px-4 py-6 max-w-md mx-auto">
@@ -34,25 +71,38 @@ const Safety = () => {
             <p className="text-lg leading-relaxed">
               <strong>Nunca envie dinheiro ou dados pessoais.</strong>
             </p>
-            <p className="text-muted-foreground mt-2">
-              Se alguém pedir, denuncie e bloqueie imediatamente.
-            </p>
+            <p className="text-muted-foreground mt-2">Se alguém pedir, denuncie e bloqueie imediatamente.</p>
           </div>
         </div>
       </div>
 
       <Button onClick={() => setShowBlocked(!showBlocked)} variant="outline" className="btn-large w-full">
-        {showBlocked ? "Ocultar bloqueados" : "Ver bloqueados"}
+        {showBlocked ? "Ocultar bloqueios" : "Ver bloqueios"}
       </Button>
 
       {showBlocked && (
         <div className="mt-4 flex flex-col gap-3">
-          {blocked.length === 0 ? (
+          {blockedUsersUI.length === 0 ? (
             <p className="text-center text-muted-foreground py-4">Nenhum usuário bloqueado.</p>
           ) : (
-            blocked.map((u) => (
-              <div key={u.id} className="card-warm flex items-center justify-between">
-                <p className="font-semibold">{u.name}</p>
+            blockedUsersUI.map((u) => (
+              <div key={u.id} className="card-warm flex items-center gap-3">
+                <img
+                  src={u.photo}
+                  alt={u.name}
+                  className="w-12 h-12 rounded-full object-cover"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                  }}
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold truncate">{u.name}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {u.age ? `${u.age} anos` : "—"} · {u.city || "—"}
+                  </p>
+                </div>
+
                 <Button variant="outline" size="sm" onClick={() => unblock(u.id)} className="min-h-[40px]">
                   <Unlock className="h-4 w-4 mr-2" /> Desbloquear
                 </Button>

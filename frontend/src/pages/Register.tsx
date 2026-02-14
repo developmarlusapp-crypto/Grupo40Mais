@@ -1,3 +1,4 @@
+// PATH: src/pages/Register.tsx
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -5,12 +6,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 
 const Register = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { register } = useAuth();
+
   const [form, setForm] = useState({ name: "", phone: "", age: "", gender: "", city: "" });
   const [photo, setPhoto] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptWhatsapp, setAcceptWhatsapp] = useState(false);
 
@@ -30,9 +35,10 @@ const Register = () => {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || !form.phone || !form.age || !form.gender || !form.city || !photo) {
+
+    if (!form.name || !form.phone || !form.age || !form.gender || !form.city || !password) {
       toast({ title: "Preencha todos os campos", variant: "destructive" });
       return;
     }
@@ -40,8 +46,27 @@ const Register = () => {
       toast({ title: "Aceite os termos obrigatórios", variant: "destructive" });
       return;
     }
-    toast({ title: "Conta criada com sucesso!" });
-    navigate("/login");
+    if (!photo) {
+      toast({ title: "Envie uma foto", variant: "destructive" });
+      return;
+    }
+
+    const ok = await register({
+      name: form.name,
+      phone: form.phone,
+      password,
+      age: Number(form.age),
+      gender: form.gender as "Masculino" | "Feminino",
+      city: form.city,
+      photo,
+    });
+
+    if (ok) {
+      toast({ title: "Conta criada com sucesso!" });
+      navigate("/app");
+    } else {
+      toast({ title: "Não foi possível criar a conta", variant: "destructive" });
+    }
   };
 
   return (
@@ -59,6 +84,11 @@ const Register = () => {
           <div>
             <Label htmlFor="phone" className="text-base font-semibold">Telefone</Label>
             <Input id="phone" className="mt-1 min-h-[48px] text-base" placeholder="(11) 99999-9999" value={form.phone} onChange={(e) => setForm({ ...form, phone: formatPhone(e.target.value) })} />
+          </div>
+
+          <div>
+            <Label htmlFor="password" className="text-base font-semibold">Senha</Label>
+            <Input id="password" type="password" className="mt-1 min-h-[48px] text-base" placeholder="Sua senha" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
 
           <div>

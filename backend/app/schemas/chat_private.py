@@ -1,0 +1,74 @@
+# PATH: app/schemas/chat_private.py
+
+from pydantic import BaseModel, Field
+
+
+# ---------- Invites ----------
+class PrivateInviteCreateRequest(BaseModel):
+    to_user_id: int = Field(..., ge=1)
+
+
+class PrivateInviteResponse(BaseModel):
+    id: int
+    from_user_id: int
+    to_user_id: int
+    status: str
+    conversation_id: int | None = None
+    created_at: str
+    responded_at: str | None = None
+
+    # ✅ NOVO: dados do REMETENTE do convite (quem enviou)
+    from_user_nome: str | None = None
+    from_user_foto_url: str | None = None
+    from_user_idade: int | None = None
+    from_user_cidade: str | None = None
+
+
+class PrivateInvitesListResponse(BaseModel):
+    received_pending: list[PrivateInviteResponse]
+    sent_pending: list[PrivateInviteResponse]
+
+
+class PrivateInviteRespondRequest(BaseModel):
+    action: str = Field(..., description="ACCEPT or IGNORE")
+
+
+# ---------- Conversations ----------
+class PrivateConversationListItem(BaseModel):
+    conversation_id: int
+    other_user_id: int
+    other_user_nome: str
+
+    # ✅ opcionais
+    other_user_foto_url: str | None = None
+    other_user_idade: int | None = None
+    other_user_cidade: str | None = None
+
+
+class PrivateConversationsListResponse(BaseModel):
+    items: list[PrivateConversationListItem]
+
+
+# ---------- Messages ----------
+class PrivateMessageCreateRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class PrivateMessageResponse(BaseModel):
+    id: int
+    conversation_id: int
+    sender_user_id: int
+    sender_nome: str
+
+    # ✅ opcionais
+    sender_foto_url: str | None = None
+    sender_idade: int | None = None
+    sender_cidade: str | None = None
+
+    content: str
+    created_at: str
+
+
+class PrivateMessagesListResponse(BaseModel):
+    conversation_id: int
+    items: list[PrivateMessageResponse]

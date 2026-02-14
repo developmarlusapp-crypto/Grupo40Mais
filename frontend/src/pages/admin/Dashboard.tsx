@@ -1,13 +1,36 @@
-import { MOCK_USERS } from "@/contexts/AuthContext";
-import { MOCK_REPORTS, MOCK_CONVERSATIONS } from "@/data/mockData";
-import { Users, MessageCircle, Flag, CreditCard } from "lucide-react";
+// PATH: src/pages/admin/Dashboard.tsx
+import { useEffect, useState } from "react";
+import { Users, Flag } from "lucide-react";
+import { adminListUsers, adminListReports } from "@/services/admin";
+import { useToast } from "@/hooks/use-toast";
+import { ApiError } from "@/lib/api";
 
 const Dashboard = () => {
+  const { toast } = useToast();
+  const [usersCount, setUsersCount] = useState(0);
+  const [openReports, setOpenReports] = useState(0);
+
+  const load = async () => {
+    try {
+      const u = await adminListUsers(undefined, 200);
+      setUsersCount((u.items || []).length);
+
+      const r = await adminListReports("OPEN", 200);
+      setOpenReports((r.items || []).length);
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao carregar dashboard";
+      toast({ title: msg, variant: "destructive" });
+    }
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const stats = [
-    { icon: Users, label: "Usuários", value: MOCK_USERS.length, color: "text-primary" },
-    { icon: MessageCircle, label: "Conversas", value: MOCK_CONVERSATIONS.length, color: "text-secondary" },
-    { icon: Flag, label: "Denúncias pendentes", value: MOCK_REPORTS.filter((r) => r.status === "pending").length, color: "text-destructive" },
-    { icon: CreditCard, label: "Assinantes", value: 3, color: "text-success" },
+    { icon: Users, label: "Usuários", value: usersCount, color: "text-primary" },
+    { icon: Flag, label: "Denúncias pendentes", value: openReports, color: "text-destructive" },
   ];
 
   return (

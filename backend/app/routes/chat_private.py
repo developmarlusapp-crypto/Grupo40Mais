@@ -1,0 +1,356 @@
+# PATH: app/routes/chat_private.py
+
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.models.user import User
+from app.models.message import Message
+from app.models.private_chat_invite import PrivateChatInvite
+from app.models.conversation_participant import ConversationParticipant
+from app.schemas.chat_private import (
+    PrivateInviteCreateRequest,
+    PrivateInviteRespondRequest,
+    PrivateInviteResponse,
+    PrivateInvitesListResponse,
+    PrivateConversationsListResponse,
+    PrivateConversationListItem,
+    PrivateMessageCreateRequest,
+    PrivateMessageResponse,
+    PrivateMessagesListResponse,
+)
+from app.utils.deps import get_current_active_user
+from app.utils.chat_private import create_private_conversation, user_is_participant
+from app.utils.moderation import is_blocked_between
+
+router = APIRouter(prefix="/chat/private", tags=["Chat - Private"])
+
+
+@router.post("/invite", response_model=PrivateInviteResponse)
+def create_invite(
+    payload: PrivateInviteCreateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    if payload.to_user_id == user.id:
+        raise HTTPException(status_code=400, detail="Não é possível convidar a si mesmo")
+
+    target = db.query(User).filter(User.id == payload.to_user_id, User.deleted_at.is_(None)).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+
+    if target.conta_ativa == 0:
+        raise HTTPException(status_code=403, detail="Usuário está com conta pausada")
+
+    if is_blocked_between(db, user.id, target.id):
+        raise HTTPException(status_code=403, detail="Não é possível enviar convite para este usuário")
+
+    existing_pending = (
+        db.query(PrivateChatInvite)
+        .filter(
+            PrivateChatInvite.from_user_id == user.id,
+            PrivateChatInvite.to_user_id == payload.to_user_id,
+            PrivateChatInvite.status == "PENDING",
+        )
+        .first()
+    )
+    if existing_pending:
+        raise HTTPException(status_code=409, detail="Já existe um convite pendente para este usuário")
+
+    inv = PrivateChatInvite(
+        from_user_id=user.id,
+        to_user_id=payload.to_user_id,
+        status="PENDING",
+        conversation_id=None,
+    )
+    db.add(inv)
+    db.commit()
+    db.refresh(inv)
+
+    # ✅ já devolve os dados do remetente (ajuda o front se quiser usar)
+    return PrivateInviteResponse(
+        id=inv.id,
+        from_user_id=inv.from_user_id,
+        to_user_id=inv.to_user_id,
+        status=inv.status,
+        conversation_id=inv.conversation_id,
+        created_at=str(inv.created_at),
+        responded_at=str(inv.responded_at) if inv.responded_at else None,
+        from_user_nome=user.nome,
+        from_user_foto_url=getattr(user, "foto_url", None),
+        from_user_idade=getattr(user, "idade", None),
+        from_user_cidade=getattr(user, "cidade", None),
+    )
+
+
+@router.get("/invites", response_model=PrivateInvitesListResponse)
+def list_invites(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    # ✅ RECEBIDOS: JOIN com o remetente do convite
+    received_rows = (
+        db.query(PrivateChatInvite, User)
+        .join(User, User.id == PrivateChatInvite.from_user_id)
+        .filter(
+            PrivateChatInvite.to_user_id == user.id,
+            PrivateChatInvite.status == "PENDING",
+            User.deleted_at.is_(None),
+        )
+        .order_by(PrivateChatInvite.id.desc())
+        .all()
+    )
+
+    # ✅ ENVIADOS: mantém como estava (não é obrigatório pro seu caso agora)
+    sent = (
+        db.query(PrivateChatInvite)
+        .filter(
+            PrivateChatInvite.from_user_id == user.id,
+            PrivateChatInvite.status == "PENDING",
+        )
+        .order_by(PrivateChatInvite.id.desc())
+        .all()
+    )
+
+    received = [
+        PrivateInviteResponse(
+            id=inv.id,
+            from_user_id=inv.from_user_id,
+            to_user_id=inv.to_user_id,
+            status=inv.status,
+            conversation_id=inv.conversation_id,
+            created_at=str(inv.created_at),
+            responded_at=str(inv.responded_at) if inv.responded_at else None,
+            from_user_nome=u.nome,
+            from_user_foto_url=getattr(u, "foto_url", None),
+            from_user_idade=getattr(u, "idade", None),
+            from_user_cidade=getattr(u, "cidade", None),
+        )
+        for (inv, u) in received_rows
+    ]
+
+    def to_resp_sent(inv: PrivateChatInvite) -> PrivateInviteResponse:
+        return PrivateInviteResponse(
+            id=inv.id,
+            from_user_id=inv.from_user_id,
+            to_user_id=inv.to_user_id,
+            status=inv.status,
+            conversation_id=inv.conversation_id,
+            created_at=str(inv.created_at),
+            responded_at=str(inv.responded_at) if inv.responded_at else None,
+        )
+
+    return PrivateInvitesListResponse(
+        received_pending=received,
+        sent_pending=[to_resp_sent(i) for i in sent],
+    )
+
+
+@router.post("/invite/{invite_id}/respond", response_model=PrivateInviteResponse)
+def respond_invite(
+    invite_id: int,
+    payload: PrivateInviteRespondRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    action = (payload.action or "").strip().upper()
+    if action not in {"ACCEPT", "IGNORE"}:
+        raise HTTPException(status_code=400, detail="Ação inválida. Use ACCEPT ou IGNORE")
+
+    inv = db.query(PrivateChatInvite).filter(PrivateChatInvite.id == invite_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Convite não encontrado")
+
+    if inv.to_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Você não pode responder este convite")
+
+    if inv.status != "PENDING":
+        raise HTTPException(status_code=409, detail="Convite já foi respondido")
+
+    if is_blocked_between(db, inv.from_user_id, inv.to_user_id):
+        raise HTTPException(status_code=403, detail="Não é possível aceitar este convite")
+
+    if action == "IGNORE":
+        inv.status = "IGNORED"
+        inv.responded_at = datetime.utcnow()
+        db.add(inv)
+        db.commit()
+        db.refresh(inv)
+
+        return PrivateInviteResponse(
+            id=inv.id,
+            from_user_id=inv.from_user_id,
+            to_user_id=inv.to_user_id,
+            status=inv.status,
+            conversation_id=inv.conversation_id,
+            created_at=str(inv.created_at),
+            responded_at=str(inv.responded_at) if inv.responded_at else None,
+        )
+
+    convo = create_private_conversation(db, inv.from_user_id, inv.to_user_id)
+
+    inv.status = "ACCEPTED"
+    inv.conversation_id = convo.id
+    inv.responded_at = datetime.utcnow()
+
+    db.add(inv)
+    db.commit()
+    db.refresh(inv)
+
+    return PrivateInviteResponse(
+        id=inv.id,
+        from_user_id=inv.from_user_id,
+        to_user_id=inv.to_user_id,
+        status=inv.status,
+        conversation_id=inv.conversation_id,
+        created_at=str(inv.created_at),
+        responded_at=str(inv.responded_at) if inv.responded_at else None,
+    )
+
+
+@router.get("/conversations", response_model=PrivateConversationsListResponse)
+def list_private_conversations(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    rows = (
+        db.query(ConversationParticipant.conversation_id)
+        .filter(ConversationParticipant.user_id == user.id)
+        .order_by(ConversationParticipant.conversation_id.desc())
+        .all()
+    )
+    convo_ids = [r[0] for r in rows]
+    if not convo_ids:
+        return PrivateConversationsListResponse(items=[])
+
+    items: list[PrivateConversationListItem] = []
+    for convo_id in convo_ids:
+        others = (
+            db.query(
+                User.id,
+                User.nome,
+                User.foto_url,
+                User.idade,
+                User.cidade,
+            )
+            .join(ConversationParticipant, ConversationParticipant.user_id == User.id)
+            .filter(
+                ConversationParticipant.conversation_id == convo_id,
+                User.id != user.id,
+                User.deleted_at.is_(None),
+            )
+            .all()
+        )
+        if others:
+            other_id, other_nome, other_foto_url, other_idade, other_cidade = others[0]
+            items.append(
+                PrivateConversationListItem(
+                    conversation_id=convo_id,
+                    other_user_id=other_id,
+                    other_user_nome=other_nome,
+                    other_user_foto_url=other_foto_url,
+                    other_user_idade=other_idade,
+                    other_user_cidade=other_cidade,
+                )
+            )
+
+    return PrivateConversationsListResponse(items=items)
+
+
+@router.post("/{conversation_id}/messages", response_model=PrivateMessageResponse)
+def send_private_message(
+    conversation_id: int,
+    payload: PrivateMessageCreateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
+        raise HTTPException(status_code=403, detail="Você não participa desta conversa")
+
+    other_ids = (
+        db.query(ConversationParticipant.user_id)
+        .filter(
+            ConversationParticipant.conversation_id == conversation_id,
+            ConversationParticipant.user_id != user.id,
+        )
+        .all()
+    )
+    other_user_id = other_ids[0][0] if other_ids else None
+    if other_user_id and is_blocked_between(db, user.id, other_user_id):
+        raise HTTPException(status_code=403, detail="Você não pode enviar mensagens para este usuário")
+
+    content = (payload.content or "").strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="Mensagem vazia")
+
+    msg = Message(
+        conversation_id=conversation_id,
+        sender_user_id=user.id,
+        content=content,
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+
+    return PrivateMessageResponse(
+        id=msg.id,
+        conversation_id=msg.conversation_id,
+        sender_user_id=msg.sender_user_id,
+        sender_nome=user.nome,
+        sender_foto_url=user.foto_url,
+        sender_idade=user.idade,
+        sender_cidade=user.cidade,
+        content=msg.content,
+        created_at=str(msg.created_at),
+    )
+
+
+@router.get("/{conversation_id}/messages", response_model=PrivateMessagesListResponse)
+def list_private_messages(
+    conversation_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+    since_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=100, ge=1, le=200),
+):
+    if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
+        raise HTTPException(status_code=403, detail="Você não participa desta conversa")
+
+    base_q = (
+        db.query(Message, User.nome, User.foto_url, User.idade, User.cidade)
+        .join(User, User.id == Message.sender_user_id)
+        .filter(Message.conversation_id == conversation_id)
+    )
+
+    if since_id is not None:
+        rows = (
+            base_q.filter(Message.id > since_id)
+            .order_by(Message.id.asc())
+            .limit(limit)
+            .all()
+        )
+    else:
+        rows_desc = (
+            base_q.order_by(Message.id.desc())
+            .limit(limit)
+            .all()
+        )
+        rows = list(reversed(rows_desc))
+
+    items = [
+        PrivateMessageResponse(
+            id=m.id,
+            conversation_id=m.conversation_id,
+            sender_user_id=m.sender_user_id,
+            sender_nome=sender_nome,
+            sender_foto_url=foto_url,
+            sender_idade=idade,
+            sender_cidade=cidade,
+            content=m.content,
+            created_at=str(m.created_at),
+        )
+        for (m, sender_nome, foto_url, idade, cidade) in rows
+    ]
+
+    return PrivateMessagesListResponse(conversation_id=conversation_id, items=items)

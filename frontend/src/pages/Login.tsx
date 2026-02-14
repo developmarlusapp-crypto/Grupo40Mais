@@ -1,3 +1,4 @@
+// PATH: src/pages/Login.tsx
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -20,13 +21,14 @@ const Login = () => {
     return `(${nums.slice(0, 2)}) ${nums.slice(2, 7)}-${nums.slice(7)}`;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!phone || !password) {
       toast({ title: "Preencha todos os campos", variant: "destructive" });
       return;
     }
-    const success = login(phone, password);
+
+    const success = await login(phone, password);
     if (success) {
       navigate("/app");
     } else {

@@ -1,4 +1,9 @@
-import React, { createContext, useContext, useState, useCallback } from "react";
+// PATH: src/contexts/AuthContext.tsx
+import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
+import { FALLBACK_AVATAR } from "@/lib/avatar";
+import { loginApi, meApi, registerApi } from "@/services/auth";
+import { updateMeProfileApi } from "@/services/me";
+import { ApiError } from "@/lib/api";
 
 export interface User {
   id: string;
@@ -10,25 +15,34 @@ export interface User {
   photo: string;
   active: boolean;
   createdAt: string;
+  role?: "USER" | "ADMIN";
 }
 
 interface AuthContextType {
   user: User | null;
-  login: (phone: string, password: string) => boolean;
+  login: (phone: string, password: string) => Promise<boolean>;
   logout: () => void;
-  register: (data: Omit<User, "id" | "active" | "createdAt">) => boolean;
-  updateUser: (data: Partial<User>) => void;
+  register: (data: {
+    name: string;
+    phone: string;
+    password: string;
+    age: number;
+    gender: "Masculino" | "Feminino";
+    city: string;
+    photo?: string | null;
+  }) => Promise<boolean>;
+  updateUser: (data: Partial<User>) => Promise<boolean>;
+  refreshMe: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-const MOCK_USERS: User[] = [
-  { id: "1", name: "Maria Silva", phone: "(11) 99999-1234", age: 48, gender: "Feminino", city: "São Paulo", photo: "https://i.pravatar.cc/150?img=1", active: true, createdAt: "2025-01-15" },
-  { id: "2", name: "Carlos Mendes", phone: "(21) 98888-5678", age: 52, gender: "Masculino", city: "Rio de Janeiro", photo: "https://i.pravatar.cc/150?img=3", active: true, createdAt: "2025-01-20" },
-  { id: "3", name: "Ana Oliveira", phone: "(31) 97777-9012", age: 45, gender: "Feminino", city: "Belo Horizonte", photo: "https://i.pravatar.cc/150?img=5", active: true, createdAt: "2025-02-01" },
-  { id: "4", name: "Roberto Costa", phone: "(41) 96666-3456", age: 55, gender: "Masculino", city: "Curitiba", photo: "https://i.pravatar.cc/150?img=8", active: true, createdAt: "2025-02-05" },
-  { id: "5", name: "Lúcia Santos", phone: "(51) 95555-7890", age: 43, gender: "Feminino", city: "Porto Alegre", photo: "https://i.pravatar.cc/150?img=9", active: true, createdAt: "2025-02-10" },
-];
+function mapGeneroToApi(g: "Masculino" | "Feminino") {
+  return g === "Masculino" ? "MASCULINO" : "FEMININO";
+}
+function mapGeneroFromApi(g: string): "Masculino" | "Feminino" {
+  return g?.toUpperCase() === "MASCULINO" ? "Masculino" : "Feminino";
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
@@ -36,47 +50,170 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return stored ? JSON.parse(stored) : null;
   });
 
-  const login = useCallback((phone: string, _password: string) => {
-    const found = MOCK_USERS.find((u) => u.phone === phone) || MOCK_USERS[0];
-    if (found) {
-      setUser(found);
-      localStorage.setItem("g40_user", JSON.stringify(found));
-      localStorage.setItem("g40_token", "mock-token-" + found.id);
-      return true;
+  const persistUser = (u: User | null) => {
+    setUser(u);
+    if (u) localStorage.setItem("g40_user", JSON.stringify(u));
+    else localStorage.removeItem("g40_user");
+  };
+
+  const refreshMe = useCallback(async () => {
+    const token = localStorage.getItem("g40_token");
+    if (!token) return;
+
+    try {
+      const me = await meApi();
+
+      const mapped: User = {
+        id: String(me.id),
+        name: me.nome,
+        phone: me.telefone,
+        age: me.idade,
+        gender: mapGeneroFromApi(me.genero),
+        city: me.cidade,
+        photo: me.foto_url || FALLBACK_AVATAR,
+        active: me.conta_ativa === 1,
+        createdAt: me.created_at || "",
+        role: me.role,
+      };
+
+      persistUser(mapped);
+
+      if (me.role === "ADMIN") {
+        localStorage.setItem("g40_admin", "true");
+      }
+    } catch {
+      persistUser(null);
+      localStorage.removeItem("g40_token");
+      localStorage.removeItem("g40_admin");
     }
-    return false;
   }, []);
+
+  useEffect(() => {
+    refreshMe();
+  }, [refreshMe]);
+
+  const login = useCallback(
+    async (phone: string, password: string) => {
+      try {
+        const tok = await loginApi({ telefone: phone, senha: password });
+        localStorage.setItem("g40_token", tok.access_token);
+
+        await refreshMe();
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError) return false;
+        return false;
+      }
+    },
+    [refreshMe]
+  );
 
   const logout = useCallback(() => {
-    setUser(null);
-    localStorage.removeItem("g40_user");
+    persistUser(null);
     localStorage.removeItem("g40_token");
+    localStorage.removeItem("g40_admin");
   }, []);
 
-  const register = useCallback((data: Omit<User, "id" | "active" | "createdAt">) => {
-    const newUser: User = {
-      ...data,
-      id: String(Date.now()),
-      active: true,
-      createdAt: new Date().toISOString().split("T")[0],
-    };
-    setUser(newUser);
-    localStorage.setItem("g40_user", JSON.stringify(newUser));
-    localStorage.setItem("g40_token", "mock-token-" + newUser.id);
-    return true;
-  }, []);
+  const updateUser = useCallback(
+    async (data: Partial<User>) => {
+      if (!user) return false;
 
-  const updateUser = useCallback((data: Partial<User>) => {
-    setUser((prev) => {
-      if (!prev) return prev;
-      const updated = { ...prev, ...data };
-      localStorage.setItem("g40_user", JSON.stringify(updated));
-      return updated;
-    });
-  }, []);
+      try {
+        const payload: any = {};
+
+        // ✅ novos campos
+        if (typeof data.name === "string") payload.nome = data.name;
+        if (typeof data.phone === "string") payload.telefone = data.phone;
+        if (typeof data.age === "number") payload.idade = data.age;
+        if (typeof data.gender === "string") payload.genero = mapGeneroToApi(data.gender as any);
+
+        // ✅ já existiam
+        if (typeof data.city === "string") payload.cidade = data.city;
+        if (typeof data.active === "boolean") payload.conta_ativa = data.active ? 1 : 0;
+
+        if (typeof data.photo === "string" && data.photo.startsWith("data:image/")) {
+          payload.foto_base64 = data.photo;
+        }
+
+        // sem payload -> só atualiza local
+        if (Object.keys(payload).length === 0) {
+          setUser((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, ...data };
+            localStorage.setItem("g40_user", JSON.stringify(updated));
+            return updated;
+          });
+          return true;
+        }
+
+        const res = await updateMeProfileApi(payload);
+
+        setUser((prev) => {
+          if (!prev) return prev;
+
+          const updated: User = {
+            ...prev,
+
+            name: typeof res.nome === "string" ? res.nome : (typeof data.name === "string" ? data.name : prev.name),
+            phone: typeof res.telefone === "string" ? res.telefone : (typeof data.phone === "string" ? data.phone : prev.phone),
+            age: typeof res.idade === "number" ? res.idade : (typeof data.age === "number" ? data.age : prev.age),
+            gender: typeof res.genero === "string" ? mapGeneroFromApi(res.genero) : (typeof data.gender === "string" ? data.gender : prev.gender),
+
+            city: typeof res.cidade === "string" ? res.cidade : (typeof data.city === "string" ? data.city : prev.city),
+            active: typeof res.conta_ativa === "number" ? res.conta_ativa === 1 : (typeof data.active === "boolean" ? data.active : prev.active),
+
+            photo: res.foto_url || prev.photo,
+          };
+
+          localStorage.setItem("g40_user", JSON.stringify(updated));
+          return updated;
+        });
+
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const register = useCallback(
+    async (data: {
+      name: string;
+      phone: string;
+      password: string;
+      age: number;
+      gender: "Masculino" | "Feminino";
+      city: string;
+      photo?: string | null;
+    }) => {
+      try {
+        const tok = await registerApi({
+          nome: data.name,
+          telefone: data.phone,
+          senha: data.password,
+          idade: data.age,
+          genero: mapGeneroToApi(data.gender),
+          cidade: data.city,
+        });
+
+        localStorage.setItem("g40_token", tok.access_token);
+
+        if (data.photo && data.photo.startsWith("data:image/")) {
+          await updateMeProfileApi({ foto_base64: data.photo });
+        }
+
+        await refreshMe();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [refreshMe]
+  );
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, register, updateUser }}>
+    <AuthContext.Provider value={{ user, login, logout, register, updateUser, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );
@@ -87,5 +224,3 @@ export const useAuth = () => {
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
 };
-
-export { MOCK_USERS };
