@@ -1,3 +1,4 @@
+# PATH: .github/workflows/frontend-docker.yml
 name: Frontend - Build & Push (GHCR)
 
 on:
@@ -41,8 +42,8 @@ jobs:
       - name: Build and Push
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: Dockerfile
+          context: ./frontend
+          file: ./frontend/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
