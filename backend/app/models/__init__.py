@@ -1,4 +1,5 @@
 # PATH: app/models/__init__.py
+
 from app.models.user import User
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -9,6 +10,10 @@ from app.models.private_chat_invite import PrivateChatInvite
 from app.models.block import Block
 from app.models.report import Report
 
+from app.models.setting import Setting
+from app.models.subscription_plan import SubscriptionPlan
+from app.models.subscription import Subscription
+
 __all__ = [
     "User",
     "Conversation",
@@ -17,4 +22,7 @@ __all__ = [
     "PrivateChatInvite",
     "Block",
     "Report",
+    "Setting",
+    "SubscriptionPlan",
+    "Subscription",
 ]
