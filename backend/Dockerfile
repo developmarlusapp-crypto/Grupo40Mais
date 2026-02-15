@@ -21,10 +21,7 @@ COPY . /app
 # garantir pasta media no container (vai ser volume no deploy)
 RUN mkdir -p /app/media
 
-# porta
 EXPOSE 8000
 
-# entrypoint (migrations + start)
-RUN chmod +x /app/entrypoint.sh
-
-CMD ["/app/entrypoint.sh"]
+# ✅ não depende de chmod (evita treta de permissão/CRLF)
+CMD ["sh", "/app/entrypoint.sh"]
