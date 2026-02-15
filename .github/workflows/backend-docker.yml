@@ -1,4 +1,4 @@
-name: Frontend - Build & Push (GHCR)
+name: Backend - Build & Push (GHCR)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/grupo40mais-frontend
+          images: ghcr.io/${{ github.repository_owner }}/grupo40mais-backend
           tags: |
             type=ref,event=tag
             type=ref,event=branch
@@ -41,10 +41,8 @@ jobs:
       - name: Build and Push
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: Dockerfile
+          context: ./backend
+          file: ./backend/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VITE_API_URL=https://api.grupo40mais.com.br

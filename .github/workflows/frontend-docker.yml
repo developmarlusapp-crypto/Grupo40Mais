@@ -1,4 +1,3 @@
-# PATH: .github/workflows/frontend-docker.yml
 name: Frontend - Build & Push (GHCR)
 
 on:
