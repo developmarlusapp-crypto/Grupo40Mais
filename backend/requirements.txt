@@ -1,22 +1,46 @@
+# PATH: backend/requirements.txt
+
+# -------------------------
+# API
+# -------------------------
 fastapi
 uvicorn
+
+# -------------------------
+# Banco / ORM
+# -------------------------
 sqlalchemy
 pymysql
+alembic==1.13.1
 
-pydantic[email]
+# -------------------------
+# Settings / Env
+# -------------------------
+python-dotenv
 pydantic-settings
+pydantic[email]
 
+# -------------------------
+# Auth / Segurança
+# -------------------------
+python-jose[cryptography]
 passlib[bcrypt]==1.7.4
 bcrypt==3.2.2
 
-python-jose[cryptography]
-python-dotenv
+# -------------------------
+# Upload / Media
+# -------------------------
 python-multipart
-alembic==1.13.1
-
 pillow>=10
-tzdata>=2024.1
 
-httpx==0.27.0
+# -------------------------
+# Timezone / Jobs
+# -------------------------
+tzdata>=2024.1
 APScheduler==3.10.4
+
+# -------------------------
+# HTTP clients / Utils
+# -------------------------
+httpx==0.27.0
 requests
