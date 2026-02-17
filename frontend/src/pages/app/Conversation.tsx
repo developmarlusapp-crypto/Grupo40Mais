@@ -54,6 +54,14 @@ const reasons = [
   "Outro",
 ];
 
+// ✅ ajuste fino (altura do menu fixo de baixo + altura do composer)
+const BOTTOM_NAV_PX = 72;
+const COMPOSER_PX = 64;
+const GAP_PX = 12;
+
+// ✅ fallback de altura do topo (header + banner). A gente mede certinho via ref.
+const TOP_FALLBACK_PX = 132;
+
 const Conversation = () => {
   const { conversationId } = useParams();
   const navigate = useNavigate();
@@ -83,17 +91,20 @@ const Conversation = () => {
   const [reason, setReason] = useState(reasons[0]);
   const [details, setDetails] = useState("");
 
+  // refs do layout (igual ao geral)
+  const topRef = useRef<HTMLDivElement>(null);
+  const [topPx, setTopPx] = useState(TOP_FALLBACK_PX);
+
+  const listRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const lastIdRef = useRef<number>(0);
+
+  const stickToBottomRef = useRef(true);
 
   const otherIsBlocked = useMemo(() => {
     if (!otherUser) return false;
     return blockedIds.has(Number(otherUser.id));
   }, [otherUser, blockedIds]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
 
   const loadBlocks = async () => {
     try {
@@ -103,6 +114,55 @@ const Conversation = () => {
       // ignore
     }
   };
+
+  const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    requestAnimationFrame(() => {
+      bottomRef.current?.scrollIntoView({ behavior });
+    });
+  };
+
+  // ✅ mede altura real do topo (header + banner) e acompanha alterações
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el) return;
+
+    const apply = () => {
+      const h = el.getBoundingClientRect().height;
+      setTopPx(Math.max(0, Math.ceil(h || 0)));
+    };
+
+    apply();
+
+    const ro = new ResizeObserver(() => apply());
+    ro.observe(el);
+
+    const raf1 = requestAnimationFrame(apply);
+    const raf2 = requestAnimationFrame(apply);
+
+    window.addEventListener("resize", apply);
+
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      window.removeEventListener("resize", apply);
+    };
+  }, []);
+
+  // ✅ controla stick-to-bottom (pra auto scroll quando chega msg nova)
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+
+    const onScroll = () => {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      stickToBottomRef.current = distanceFromBottom < 140;
+    };
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
 
   // carrega outro usuário (via state -> fallback: listPrivateConversations)
   useEffect(() => {
@@ -164,7 +224,14 @@ const Conversation = () => {
         // ignore
       }
     })();
-  }, [convoIdNum, state.otherUserId, state.otherUserName, state.otherUserPhoto, state.otherUserAge, state.otherUserCity]);
+  }, [
+    convoIdNum,
+    state.otherUserId,
+    state.otherUserName,
+    state.otherUserPhoto,
+    state.otherUserAge,
+    state.otherUserCity,
+  ]);
 
   // initial load mensagens + bloqueios
   useEffect(() => {
@@ -179,7 +246,7 @@ const Conversation = () => {
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
 
-        // cacheia remetentes se o backend mandar dados opcionais
+        // cache opcional
         res.items.forEach((m) => {
           if (m.sender_foto_url || m.sender_idade || m.sender_cidade) {
             const cached = getUserFromCache(String(m.sender_user_id));
@@ -192,13 +259,15 @@ const Conversation = () => {
             });
           }
         });
+
+        scrollToBottom("auto");
       } catch {
         toast({ title: "Conversa não encontrada ou sem acesso.", variant: "destructive" });
       }
     })();
   }, [convoIdNum, toast]);
 
-  // ✅ POLLING mensagens (isso é o que estava faltando)
+  // ✅ polling mensagens novas
   useEffect(() => {
     if (!convoIdNum) return;
 
@@ -226,6 +295,8 @@ const Conversation = () => {
             });
           }
         });
+
+        if (stickToBottomRef.current) scrollToBottom("smooth");
       } catch {
         // ignore
       }
@@ -249,6 +320,9 @@ const Conversation = () => {
       setMessages((prev) => [...prev, toUi(sent)]);
       setText("");
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
+
+      stickToBottomRef.current = true;
+      scrollToBottom("smooth");
     } catch (e) {
       const msg = e instanceof ApiError ? e.detail : "Falha ao enviar";
       toast({ title: msg, variant: "destructive" });
@@ -303,57 +377,78 @@ const Conversation = () => {
     return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
   };
 
+  const bottomPad = BOTTOM_NAV_PX + COMPOSER_PX + GAP_PX;
+
   return (
-    <div className="flex flex-col h-[calc(100vh-60px)]">
-      <div className="bg-card border-b border-border px-4 py-3 flex items-center gap-3">
-        <button onClick={() => navigate("/app/messages")}>
-          <ArrowLeft className="h-6 w-6" />
-        </button>
+    <div className="h-full w-full">
+      {/* ✅ TOPO FIXO: header + banner SEMPRE visível */}
+      <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background">
+        {/* header do chat privado */}
+        <div className="bg-card border-b border-border px-4 py-3 flex items-center gap-3">
+          <button onClick={() => navigate("/app/messages")}>
+            <ArrowLeft className="h-6 w-6" />
+          </button>
 
-        <img
-          src={otherUser?.photo || FALLBACK_AVATAR}
-          alt={otherUser?.name || "User"}
-          className="w-10 h-10 rounded-full object-cover"
-          onError={(e) => {
-            const img = e.currentTarget;
-            if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-          }}
-        />
+          <img
+            src={otherUser?.photo || FALLBACK_AVATAR}
+            alt={otherUser?.name || "User"}
+            className="w-10 h-10 rounded-full object-cover"
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+            }}
+          />
 
-        <div className="flex-1 min-w-0">
-          <p className="font-bold truncate">{otherUser?.name || "Conversa"}</p>
+          <div className="flex-1 min-w-0">
+            <p className="font-bold truncate">{otherUser?.name || "Conversa"}</p>
 
-          {(otherUser?.age || otherUser?.city) && (
-            <p className="text-xs text-muted-foreground truncate">
-              {[otherUser?.age ? `${otherUser.age} anos` : null, otherUser?.city ?? null].filter(Boolean).join(" · ")}
-            </p>
-          )}
+            {(otherUser?.age || otherUser?.city) && (
+              <p className="text-xs text-muted-foreground truncate">
+                {[otherUser?.age ? `${otherUser.age} anos` : null, otherUser?.city ?? null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+          </div>
+
+          <button
+            onClick={handleBlockToggle}
+            className="px-2 py-1 flex items-center gap-2 text-muted-foreground hover:text-destructive"
+            title={otherIsBlocked ? "Desbloquear" : "Bloquear"}
+          >
+            {otherIsBlocked ? <ShieldCheck className="h-5 w-5" /> : <ShieldOff className="h-5 w-5" />}
+            <span className="text-sm font-semibold">{otherIsBlocked ? "Desbloquear" : "Bloquear"}</span>
+          </button>
+
+          <button
+            onClick={() => setReportOpen(true)}
+            className="px-2 py-1 flex items-center gap-2 text-muted-foreground hover:text-destructive"
+            title="Denunciar"
+          >
+            <Flag className="h-5 w-5" />
+            <span className="text-sm font-semibold">Denunciar</span>
+          </button>
         </div>
 
-        <button
-          onClick={handleBlockToggle}
-          className="px-2 py-1 flex items-center gap-2 text-muted-foreground hover:text-destructive"
-          title={otherIsBlocked ? "Desbloquear" : "Bloquear"}
-        >
-          {otherIsBlocked ? <ShieldCheck className="h-5 w-5" /> : <ShieldOff className="h-5 w-5" />}
-          <span className="text-sm font-semibold">{otherIsBlocked ? "Desbloquear" : "Bloquear"}</span>
-        </button>
-
-        <button
-          onClick={() => setReportOpen(true)}
-          className="px-2 py-1 flex items-center gap-2 text-muted-foreground hover:text-destructive"
-          title="Denunciar"
-        >
-          <Flag className="h-5 w-5" />
-          <span className="text-sm font-semibold">Denunciar</span>
-        </button>
+        {/* banner */}
+        <div className="px-4 pt-3 pb-3">
+          <SafetyBanner compact />
+        </div>
       </div>
 
-      <div className="px-4 pt-3">
-        <SafetyBanner compact />
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3">
+      {/* ✅ MIOLO FIXO: mensagens com scroll (entre topo e input) */}
+      <div
+        ref={listRef}
+        className="overflow-y-auto px-4 py-4 flex flex-col gap-3"
+        style={{
+          position: "fixed",
+          top: topPx,
+          left: 0,
+          right: 0,
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX, // não fica atrás do input
+          paddingBottom: GAP_PX,
+        }}
+      >
         {messages.length === 0 ? (
           <p className="text-center text-muted-foreground py-8">Envie uma mensagem para iniciar a conversa.</p>
         ) : (
@@ -362,8 +457,11 @@ const Conversation = () => {
             return (
               <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                 <div className={isMe ? "chat-bubble-sent" : "chat-bubble-received"}>
-                  <p>{msg.text}</p>
-                  <p className={`text-xs mt-1 ${isMe ? "text-primary-foreground/60" : "text-muted-foreground"} text-right`}>
+                  <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                  <p
+                    className={`text-xs mt-1 ${isMe ? "text-primary-foreground/60" : "text-muted-foreground"
+                      } text-right`}
+                  >
                     {formatTime(msg.timestamp)}
                   </p>
                 </div>
@@ -371,21 +469,28 @@ const Conversation = () => {
             );
           })
         )}
+
         <div ref={bottomRef} />
       </div>
 
-      <div className="border-t border-border bg-card px-4 py-3">
-        <div className="flex gap-3">
-          <Input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-            placeholder="Digite sua mensagem..."
-            className="min-h-[48px] text-base flex-1"
-          />
-          <Button onClick={sendMessage} className="min-h-[48px] min-w-[48px] px-4">
-            <Send className="h-5 w-5" />
-          </Button>
+      {/* ✅ INPUT FIXO acima do menu (idêntico ao geral) */}
+      <div
+        className="fixed left-0 right-0 z-50 border-t border-border bg-card"
+        style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}
+      >
+        <div className="h-full px-4 py-2 flex items-center">
+          <div className="flex gap-3 max-w-2xl mx-auto w-full">
+            <Input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+              placeholder="Digite sua mensagem..."
+              className="min-h-[48px] text-base flex-1"
+            />
+            <Button onClick={sendMessage} className="min-h-[48px] min-w-[48px] px-4">
+              <Send className="h-5 w-5" />
+            </Button>
+          </div>
         </div>
       </div>
 

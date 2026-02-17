@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Send } from "lucide-react";
+import { Send, ArrowDown } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import UserProfileModal from "@/components/UserProfileModal";
 import SafetyBanner from "@/components/SafetyBanner";
@@ -19,11 +19,8 @@ type ChatMessageUI = {
   id: string;
   userId: string;
   userName: string;
-
-  // Mantemos aqui porque o modal usa (mas NÃO mostramos na UI do chat)
   userAge: number;
   userCity: string;
-
   userPhoto: string;
   text: string;
   timestamp: string;
@@ -38,7 +35,6 @@ function toUi(m: PublicMessage): ChatMessageUI {
   const age = (m.sender_idade ?? cached?.age ?? 0) || 0;
   const city = (m.sender_cidade ?? cached?.city ?? "—") || "—";
 
-  // cacheia o que chegar (salva RAW, render resolve)
   upsertUserCache({
     id: String(m.sender_user_id),
     name: m.sender_nome,
@@ -59,6 +55,23 @@ function toUi(m: PublicMessage): ChatMessageUI {
   };
 }
 
+function formatTime(ts: string) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+const MAX_MESSAGES = 80;
+
+// ✅ ajuste fino (altura do menu fixo de baixo + altura do composer)
+// Se teu bottom nav mudar, ajusta só aqui.
+const BOTTOM_NAV_PX = 72;
+const COMPOSER_PX = 64;
+const GAP_PX = 12;
+
+// ✅ altura do banner do topo (aprox). A gente mede via ref pra ficar perfeito.
+const TOP_FALLBACK_PX = 72;
+
 const GeneralChat = () => {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -66,20 +79,23 @@ const GeneralChat = () => {
   const [messages, setMessages] = useState<ChatMessageUI[]>([]);
   const [text, setText] = useState("");
   const [selectedUser, setSelectedUser] = useState<ChatMessageUI | null>(null);
-
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
 
+  const listRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const topRef = useRef<HTMLDivElement>(null);
+  const [topPx, setTopPx] = useState(TOP_FALLBACK_PX);
+
   const lastIdRef = useRef<number>(0);
+
+  const stickToBottomRef = useRef(true);
+  const [showScrollDown, setShowScrollDown] = useState(false);
 
   const selectedIsBlocked = useMemo(() => {
     if (!selectedUser) return false;
     return blockedIds.has(Number(selectedUser.userId));
   }, [selectedUser, blockedIds]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
 
   const loadBlocks = async () => {
     try {
@@ -91,44 +107,105 @@ const GeneralChat = () => {
     }
   };
 
-  // initial load
+  const enrichMine = (ui: ChatMessageUI[]) => {
+    return ui.map((x) => {
+      if (x.userId === user?.id) {
+        upsertUserCache({ id: user.id, name: user.name, photo: user.photo, age: user.age, city: user.city });
+        const myPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
+        return { ...x, userAge: user.age, userCity: user.city, userPhoto: myPhoto, userName: user.name };
+      }
+      return x;
+    });
+  };
+
+  const mergeAppendUniqueTrim = (prev: ChatMessageUI[], incoming: ChatMessageUI[]) => {
+    if (!incoming.length) return prev;
+
+    const seen = new Set(prev.map((m) => m.id));
+    const add = incoming.filter((m) => !seen.has(m.id));
+    if (!add.length) return prev;
+
+    const merged = [...prev, ...add];
+    return merged.length > MAX_MESSAGES ? merged.slice(merged.length - MAX_MESSAGES) : merged;
+  };
+
+  const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    requestAnimationFrame(() => {
+      bottomRef.current?.scrollIntoView({ behavior });
+    });
+  };
+
+  // ✅ mede a altura real do banner do topo pra calcular o "miolo" certinho
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el) return;
+
+    const apply = () => {
+      const h = el.getBoundingClientRect().height;
+      setTopPx(Math.max(0, Math.ceil(h || 0)));
+    };
+
+    apply();
+
+    // ✅ observa mudanças de altura (colapsar/fechar)
+    const ro = new ResizeObserver(() => apply());
+    ro.observe(el);
+
+    // ✅ fallback extra (font loading / layout async)
+    const raf1 = requestAnimationFrame(apply);
+    const raf2 = requestAnimationFrame(apply);
+
+    window.addEventListener("resize", apply);
+
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      window.removeEventListener("resize", apply);
+    };
+  }, []);
+
+
+  // ✅ controla stick-to-bottom + mostra setinha quando subir
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+
+    const onScroll = () => {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      const nearBottom = distanceFromBottom < 140;
+      stickToBottomRef.current = nearBottom;
+      setShowScrollDown(!nearBottom);
+    };
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // ✅ initial load: pega 80 e abre no final
   useEffect(() => {
     (async () => {
       try {
         await loadBlocks();
 
-        const res = await listPublicMessages(undefined, 100);
-        const ui = res.items.map(toUi);
+        const res = await listPublicMessages(undefined, MAX_MESSAGES);
+        const uiAll = enrichMine(res.items.map(toUi));
+        const ui = uiAll.length > MAX_MESSAGES ? uiAll.slice(uiAll.length - MAX_MESSAGES) : uiAll;
 
-        // enriquece o próprio usuário
-        const enriched = ui.map((x) => {
-          if (x.userId === user?.id) {
-            upsertUserCache({ id: user.id, name: user.name, photo: user.photo, age: user.age, city: user.city });
-
-            const myPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
-
-            return {
-              ...x,
-              userAge: user.age,
-              userCity: user.city,
-              userPhoto: myPhoto,
-              userName: user.name,
-            };
-          }
-          return x;
-        });
-
-        setMessages(enriched);
+        setMessages(ui);
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
+
+        scrollToBottom("auto");
       } catch {
         toast({ title: "Erro ao carregar mensagens", variant: "destructive" });
       }
     })();
   }, [toast, user]);
 
-  // polling mensagens
+  // ✅ polling mensagens novas + trim pra 80
   useEffect(() => {
     const interval = setInterval(async () => {
       try {
@@ -136,23 +213,13 @@ const GeneralChat = () => {
         const res = await listPublicMessages(since, 200);
         if (!res.items.length) return;
 
-        const ui = res.items.map(toUi).map((x) => {
-          if (x.userId === user?.id) {
-            const myPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
-            return {
-              ...x,
-              userAge: user.age,
-              userCity: user.city,
-              userPhoto: myPhoto,
-              userName: user.name,
-            };
-          }
-          return x;
-        });
+        const ui = enrichMine(res.items.map(toUi));
+        setMessages((prev) => mergeAppendUniqueTrim(prev, ui));
 
-        setMessages((prev) => [...prev, ...ui]);
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), lastIdRef.current);
         lastIdRef.current = maxId;
+
+        if (stickToBottomRef.current) scrollToBottom("smooth");
       } catch {
         // ignore
       }
@@ -180,9 +247,13 @@ const GeneralChat = () => {
       ui.userPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
       ui.userName = user.name;
 
-      setMessages((prev) => [...prev, ui]);
+      setMessages((prev) => mergeAppendUniqueTrim(prev, [ui]));
       setText("");
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
+
+      stickToBottomRef.current = true;
+      setShowScrollDown(false);
+      scrollToBottom("smooth");
     } catch (e) {
       const msg = e instanceof ApiError ? e.detail : "Falha ao enviar";
       toast({ title: msg, variant: "destructive" });
@@ -213,65 +284,120 @@ const GeneralChat = () => {
     });
   };
 
+  // ✅ calcula onde o miolo deve terminar (antes do input + nav)
+  const bottomPad = BOTTOM_NAV_PX + COMPOSER_PX + GAP_PX;
+
   return (
-    <div className="flex flex-col h-[calc(100vh-140px)]">
-      {/* ✅ mantém o superior */}
-      <div className="px-4 pt-3">
+    <div className="h-full w-full">
+      {/* ✅ TOPO FIXO (sempre visível) */}
+      <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background px-4 pt-3 pb-2">
         <SafetyBanner />
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-4">
+      {/* ✅ MIOLO: mensagens com scroll (entre topo e input) */}
+      <div
+        ref={listRef}
+        className="overflow-y-auto px-4 py-4 flex flex-col gap-4"
+        style={{
+          position: "fixed",
+          top: topPx,
+          left: 0,
+          right: 0,
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX, // para não ficar por baixo do input
+          paddingBottom: GAP_PX, // respiro interno
+        }}
+      >
         {messages.map((msg) => {
           const isMe = msg.userId === user?.id;
 
           return (
-            <div key={msg.id} className="flex items-start gap-3">
-              <button onClick={() => !isMe && setSelectedUser(msg)} className="shrink-0" disabled={isMe}>
-                <img
-                  src={msg.userPhoto || FALLBACK_AVATAR}
-                  alt={msg.userName}
-                  className="w-10 h-10 rounded-full object-cover"
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-                  }}
-                />
-              </button>
+            <div key={msg.id} className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}>
+              <div className={`flex items-end gap-2 max-w-[85%] ${isMe ? "flex-row-reverse" : ""}`}>
+                {!isMe && (
+                  <button onClick={() => setSelectedUser(msg)} className="shrink-0">
+                    <img
+                      src={msg.userPhoto || FALLBACK_AVATAR}
+                      alt={msg.userName}
+                      className="w-10 h-10 rounded-full object-cover"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                      }}
+                    />
+                  </button>
+                )}
 
-              <div className="flex-1 min-w-0 flex flex-col">
-                <button onClick={() => !isMe && setSelectedUser(msg)} className="text-left" disabled={isMe}>
-                  <p className="font-bold text-sm">{msg.userName}</p>
-                </button>
+                <div className="min-w-0">
+                  {!isMe && (
+                    <button onClick={() => setSelectedUser(msg)} className="text-left">
+                      <p className="font-bold text-sm">{msg.userName}</p>
+                    </button>
+                  )}
 
-                {/* ✅ espaço entre nome e balão */}
-                <div className="mt-2">
-                  <p className="bg-muted rounded-2xl rounded-tl-md px-4 py-3 inline-block">
-                    {msg.text}
-                  </p>
+                  <div className="mt-1">
+                    <div
+                      className={[
+                        "rounded-2xl px-4 py-3 inline-block max-w-full",
+                        "text-white",
+                        isMe ? "bg-emerald-600 rounded-tr-md" : "bg-[rgb(99,99,147)] rounded-tl-md",
+                      ].join(" ")}
+                    >
+                      <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                      <p className="mt-1 text-[11px] text-white/70 text-right">{formatTime(msg.timestamp)}</p>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
           );
         })}
+
         <div ref={bottomRef} />
+
+        {/* ✅ BOTÃO "DESCER" (aparece quando sobe) */}
+        {showScrollDown && (
+          <button
+            type="button"
+            onClick={() => {
+              stickToBottomRef.current = true;
+              setShowScrollDown(false);
+              scrollToBottom("smooth");
+            }}
+            className="fixed z-50 left-1/2 -translate-x-1/2"
+            style={{
+              bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10, // acima do input
+            }}
+            aria-label="Ir para a mensagem mais recente"
+          >
+            <div className="rounded-full shadow-lg border bg-background px-3 py-2 flex items-center gap-2">
+              <ArrowDown className="h-4 w-4" />
+              <span className="text-sm font-semibold">Descer</span>
+            </div>
+          </button>
+        )}
       </div>
 
-      <div className="border-t border-border bg-card px-4 py-3">
-        <div className="flex gap-3 max-w-2xl mx-auto">
-          <Input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-            placeholder="Digite sua mensagem..."
-            className="min-h-[48px] text-base flex-1"
-          />
-          <Button onClick={sendMessage} className="min-h-[48px] min-w-[48px] px-4">
-            <Send className="h-5 w-5" />
-          </Button>
+      {/* ✅ INPUT FIXO acima do menu */}
+      <div
+        className="fixed left-0 right-0 z-50 border-t border-border bg-card"
+        style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}
+      >
+        <div className="h-full px-4 py-2 flex items-center">
+          <div className="flex gap-3 max-w-2xl mx-auto w-full">
+            <Input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+              placeholder="Digite sua mensagem..."
+              className="min-h-[48px] text-base flex-1"
+            />
+            <Button onClick={sendMessage} className="min-h-[48px] min-w-[48px] px-4">
+              <Send className="h-5 w-5" />
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* ✅ idade/cidade continuam no modal */}
       <UserProfileModal
         open={!!selectedUser}
         onClose={() => setSelectedUser(null)}

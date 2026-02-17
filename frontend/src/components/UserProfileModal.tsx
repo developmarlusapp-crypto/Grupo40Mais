@@ -54,6 +54,9 @@ const UserProfileModal = ({
   // ✅ se já existe conversa privada, não mostrar "Convidar"
   const [hasConversation, setHasConversation] = useState<boolean>(false);
 
+  // ✅ NOVO: zoom de foto
+  const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
+
   const safeUser = useMemo(() => user, [user]);
 
   // ✅ reseta estado quando abre/fecha ou troca usuário
@@ -64,6 +67,7 @@ const UserProfileModal = ({
     setReason(reasons[0]);
     setDetails("");
     setHasConversation(false);
+    setZoomPhoto(null);
 
     (async () => {
       try {
@@ -130,15 +134,24 @@ const UserProfileModal = ({
 
         <div className="p-5">
           <div className="flex items-center gap-4">
-            <img
-              src={photoSrc}
-              alt={safeUser.name}
-              className="w-16 h-16 rounded-full object-cover border border-border"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-              }}
-            />
+            {/* ✅ Foto: clique abre zoom */}
+            <button
+              type="button"
+              onClick={() => setZoomPhoto(photoSrc)}
+              className="shrink-0"
+              aria-label={`Ver foto de ${safeUser.name}`}
+            >
+              <img
+                src={photoSrc}
+                alt={safeUser.name}
+                className="w-20 h-20 rounded-full object-cover border border-border"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                }}
+              />
+            </button>
+
             <div className="min-w-0">
               <p className="font-extrabold text-lg truncate">{safeUser.name}</p>
               <p className="text-sm text-muted-foreground">
@@ -217,6 +230,36 @@ const UserProfileModal = ({
           )}
         </div>
       </div>
+
+      {/* ✅ NOVO: modal de zoom da foto (por cima do perfil) */}
+      {zoomPhoto && (
+        <div
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-[60] px-4"
+          onClick={() => setZoomPhoto(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setZoomPhoto(null)}
+              className="absolute -top-10 right-0 text-white text-2xl"
+              aria-label="Fechar"
+            >
+              ✕
+            </button>
+
+            <img
+              src={zoomPhoto}
+              alt={`Foto de ${safeUser.name}`}
+              className="max-h-[80vh] max-w-[90vw] rounded-lg object-contain"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

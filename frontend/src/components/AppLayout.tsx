@@ -28,15 +28,13 @@ const AppLayout = () => {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <header className="bg-card border-b border-border px-4 py-3">
-        <p className="text-lg font-bold">Olá, {user.name.split(" ")[0]}</p>
-      </header>
+      {/* ✅ REMOVIDO: header "Olá, Fulano" (menu topo) */}
 
-      <main className="flex-1 overflow-y-auto pb-32">
+      {/* ✅ Importante: no chat a gente trabalha com fixed (banner + input),
+          então o main não deve scrollar */}
+      <main className="flex-1 overflow-hidden">
         <Outlet />
       </main>
-
-      {/* ✅ REMOVIDO: SafetyBanner inferior fixo */}
 
       <nav className="fixed bottom-0 left-0 right-0 bg-card border-t border-border z-20">
         <div className="flex">
