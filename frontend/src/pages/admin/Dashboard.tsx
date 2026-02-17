@@ -12,11 +12,13 @@ const Dashboard = () => {
 
   const load = async () => {
     try {
-      const u = await adminListUsers(undefined, 200);
-      setUsersCount((u.items || []).length);
+      // ✅ pega total real do backend (sem travar em 200)
+      const u = await adminListUsers(undefined, 1, 0);
+      setUsersCount(u.total ?? (u.items || []).length);
 
-      const r = await adminListReports("OPEN", 200);
-      setOpenReports((r.items || []).length);
+      // ✅ pega total real das OPEN
+      const r = await adminListReports("OPEN", 1, 0);
+      setOpenReports(r.total ?? (r.items || []).length);
     } catch (e) {
       const msg = e instanceof ApiError ? e.detail : "Erro ao carregar dashboard";
       toast({ title: msg, variant: "destructive" });

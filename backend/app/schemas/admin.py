@@ -23,7 +23,12 @@ class AdminUserListItem(BaseModel):
 
 
 class AdminUsersListResponse(BaseModel):
+    # ✅ mantém compatibilidade
     items: list[AdminUserListItem]
+
+    # ✅ novos campos (não quebram o front antigo)
+    total: int = 0
+    has_more: bool = False
 
 
 class AdminUserUpdateRequest(BaseModel):
@@ -68,7 +73,12 @@ class AdminReportListItem(BaseModel):
 
 
 class AdminReportsListResponse(BaseModel):
+    # ✅ mantém compatibilidade
     items: list[AdminReportListItem]
+
+    # ✅ novos campos (não quebram o front antigo)
+    total: int = 0
+    has_more: bool = False
 
 
 class AdminReportUpdateRequest(BaseModel):

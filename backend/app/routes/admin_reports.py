@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, aliased
+from sqlalchemy import func
 
 from app.db.session import get_db
 from app.models.report import Report
@@ -23,6 +24,7 @@ def list_reports(
     admin: User = Depends(get_current_admin),
     status: str | None = Query(default=None, max_length=20),
     limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ):
     reporter_u = aliased(User)
     target_u = aliased(User)
@@ -39,7 +41,13 @@ def list_reports(
             raise HTTPException(status_code=400, detail="Status inválido")
         q = q.filter(Report.status == s)
 
-    rows = q.order_by(Report.id.desc()).limit(limit).all()
+    # ✅ total real (sem limit/offset)
+    total_q = db.query(func.count(Report.id))
+    if status:
+        total_q = total_q.filter(Report.status == s)
+    total = total_q.scalar() or 0
+
+    rows = q.order_by(Report.id.desc()).offset(offset).limit(limit).all()
 
     items: list[AdminReportListItem] = []
     for r, rep, tgt in rows:
@@ -59,7 +67,9 @@ def list_reports(
             )
         )
 
-    return AdminReportsListResponse(items=items)
+    has_more = (offset + len(items)) < int(total)
+
+    return AdminReportsListResponse(items=items, total=int(total), has_more=bool(has_more))
 
 
 @router.patch("/{report_id}", response_model=AdminReportListItem)

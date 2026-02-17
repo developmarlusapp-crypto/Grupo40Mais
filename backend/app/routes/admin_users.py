@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.db.session import get_db
 from app.models.user import User
@@ -17,6 +18,7 @@ def list_users(
     admin: User = Depends(get_current_admin),
     q: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ):
     query = db.query(User).filter(User.deleted_at.is_(None))
 
@@ -24,8 +26,23 @@ def list_users(
         like = f"%{q.strip()}%"
         query = query.filter((User.nome.like(like)) | (User.telefone.like(like)))
 
-    rows = query.order_by(User.id.desc()).limit(limit).all()
-    return AdminUsersListResponse(items=[AdminUserListItem.model_validate(u) for u in rows])
+    # ✅ total real (sem limit/offset)
+    total = query.with_entities(func.count(User.id)).scalar() or 0
+
+    rows = (
+        query.order_by(User.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    has_more = (offset + len(rows)) < int(total)
+
+    return AdminUsersListResponse(
+        items=[AdminUserListItem.model_validate(u) for u in rows],
+        total=int(total),
+        has_more=bool(has_more),
+    )
 
 
 @router.patch("/{user_id}", response_model=AdminUserListItem)
