@@ -1,5 +1,9 @@
+# PATH: app/schemas/user.py
+
 from pydantic import BaseModel
 from datetime import datetime
+from typing import Literal
+
 
 class UserMeResponse(BaseModel):
     id: int
@@ -15,3 +19,24 @@ class UserMeResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# -------------------------
+# Members (Browse)
+# -------------------------
+class MembersBrowseItem(BaseModel):
+    id: int
+    nome: str
+    idade: int
+    genero: Literal["MASCULINO", "FEMININO"]
+    cidade: str
+    foto_url: str | None = None
+
+    class Config:
+        from_attributes = True
+
+
+class MembersBrowseResponse(BaseModel):
+    items: list[MembersBrowseItem]
+    total: int
+    has_more: bool

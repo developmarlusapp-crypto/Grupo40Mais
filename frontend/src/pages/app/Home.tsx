@@ -1,5 +1,7 @@
+// PATH: src/pages/app/Home.tsx
+
 import { useNavigate } from "react-router-dom";
-import { Users, MessageCircle, User, ShieldCheck, LogOut } from "lucide-react";
+import { Users, MessageCircle, User, ShieldCheck, LogOut, Users2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 
 const Home = () => {
@@ -8,6 +10,10 @@ const Home = () => {
 
   const cards = [
     { icon: Users, label: "Sala Geral", desc: "Converse com todos", path: "/app/chat-geral", color: "text-primary" },
+
+    // ✅ NOVO: Membros
+    { icon: Users2, label: "Membros", desc: "Ver pessoas e convidar pro PV", path: "/app/members", color: "text-primary" },
+
     { icon: MessageCircle, label: "Mensagens Privadas", desc: "Suas conversas", path: "/app/messages", color: "text-secondary" },
     { icon: User, label: "Meu Perfil", desc: "Editar seus dados", path: "/app/profile", color: "text-accent-foreground" },
     { icon: ShieldCheck, label: "Segurança", desc: "Bloqueados e dicas", path: "/app/safety", color: "text-success" },

@@ -1,3 +1,5 @@
+// PATH: src/App.tsx
+
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -16,6 +18,7 @@ import Messages from "./pages/app/Messages";
 import Conversation from "./pages/app/Conversation";
 import Safety from "./pages/app/Safety";
 import Profile from "./pages/app/Profile";
+import Members from "./pages/app/Members"; // ✅ NOVO
 import AdminLogin from "./pages/admin/AdminLogin";
 import AdminLayout from "./components/AdminLayout";
 import Dashboard from "./pages/admin/Dashboard";
@@ -44,6 +47,7 @@ const App = () => (
             <Route path="/app" element={<AppLayout />}>
               <Route index element={<Home />} />
               <Route path="chat-geral" element={<GeneralChat />} />
+              <Route path="members" element={<Members />} /> {/* ✅ NOVO */}
               <Route path="messages" element={<Messages />} />
               <Route path="messages/:conversationId" element={<Conversation />} />
               <Route path="safety" element={<Safety />} />
