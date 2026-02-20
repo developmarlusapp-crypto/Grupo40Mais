@@ -152,8 +152,8 @@ export default function Members() {
     }
 
     return (
-        // ✅ padding-bottom no mobile para NÃO ficar atrás do menu fixo do AppLayout
-        <div className="px-4 py-6 pb-28 sm:pb-6">
+        // ✅ precisa ter padding-bottom SEMPRE (desktop e mobile), pois o menu inferior é fixed no AppLayout
+        <div className="px-4 py-6 pb-28">
             <div className="max-w-5xl mx-auto space-y-5">
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3">
@@ -169,7 +169,7 @@ export default function Members() {
 
                     {/* ✅ Desktop mantém como está; Mobile quebra em 2 colunas 50/50 */}
                     <div className="flex flex-wrap items-center gap-2 w-auto sm:w-auto">
-                        {/* Mobile: dois botões 50% (um ao lado do outro) */}
+                        {/* Mobile: dois botões 50% */}
                         <div className="grid grid-cols-2 gap-2 w-full sm:hidden">
                             <Button
                                 className="w-full"
@@ -193,7 +193,7 @@ export default function Members() {
                             </Button>
                         </div>
 
-                        {/* Desktop: mantém inline + refresh */}
+                        {/* Desktop: inline + refresh */}
                         <div className="hidden sm:flex items-center gap-2">
                             <Button
                                 variant={gender === "MASCULINO" ? "default" : "outline"}
@@ -224,7 +224,7 @@ export default function Members() {
                             </Button>
                         </div>
 
-                        {/* Mobile: refresh sozinho embaixo dos filtros (sem mexer no desktop) */}
+                        {/* Mobile: refresh embaixo */}
                         <div className="sm:hidden w-full">
                             <Button
                                 variant="outline"
@@ -283,7 +283,7 @@ export default function Members() {
                                     </div>
                                 </div>
 
-                                {/* CTA mais explicativo */}
+                                {/* CTA */}
                                 <div className="mt-4">
                                     <Button
                                         onClick={() => onInvite(u.id)}
@@ -301,7 +301,7 @@ export default function Members() {
 
                 {/* Footer / Paginação */}
                 <div className="pt-2">
-                    {/* Desktop (não mexe) */}
+                    {/* Desktop */}
                     <div className="hidden sm:flex items-center justify-between">
                         <Button
                             variant="outline"
@@ -325,7 +325,7 @@ export default function Members() {
                         </Button>
                     </div>
 
-                    {/* Mobile: NÃO sobrepõe o menu porque agora tem pb-28 no container */}
+                    {/* Mobile */}
                     <div className="sm:hidden grid gap-2">
                         <div className="grid grid-cols-2 gap-2">
                             <Button
