@@ -14,6 +14,8 @@ import { createInvite } from "@/services/chat";
 import { ApiError } from "@/lib/api";
 import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
+import { usePresence } from "@/hooks/usePresenceUsers";
+import { usePresencePing } from "@/hooks/usePresencePing";
 
 type ChatMessageUI = {
   id: string;
@@ -64,7 +66,6 @@ function formatTime(ts: string) {
 const MAX_MESSAGES = 80;
 
 // ✅ ajuste fino (altura do menu fixo de baixo + altura do composer)
-// Se teu bottom nav mudar, ajusta só aqui.
 const BOTTOM_NAV_PX = 72;
 const COMPOSER_PX = 64;
 const GAP_PX = 12;
@@ -92,6 +93,27 @@ const GeneralChat = () => {
   const stickToBottomRef = useRef(true);
   const [showScrollDown, setShowScrollDown] = useState(false);
 
+  // ✅ ID do usuário logado normalizado (evita string vs number)
+  const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
+
+  // ✅ ping do logado (se o app está aberto, atualiza last_seen_at)
+  usePresencePing(60_000);
+
+  // ✅ IDs visíveis na tela (somente os que aparecem nas mensagens)
+  const visibleUserIds = useMemo(() => {
+    const s = new Set<number>();
+    for (const m of messages) {
+      const id = Number(m.userId);
+      if (Number.isFinite(id) && id > 0) s.add(id);
+    }
+    // opcional: garante o próprio
+    if (myId) s.add(Number(myId));
+    return Array.from(s);
+  }, [messages, myId]);
+
+  // ✅ presence só desses ids
+  const { isOnline } = usePresence(visibleUserIds, 90_000);
+
   const selectedIsBlocked = useMemo(() => {
     if (!selectedUser) return false;
     return blockedIds.has(Number(selectedUser.userId));
@@ -109,10 +131,10 @@ const GeneralChat = () => {
 
   const enrichMine = (ui: ChatMessageUI[]) => {
     return ui.map((x) => {
-      if (x.userId === user?.id) {
-        upsertUserCache({ id: user.id, name: user.name, photo: user.photo, age: user.age, city: user.city });
-        const myPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
-        return { ...x, userAge: user.age, userCity: user.city, userPhoto: myPhoto, userName: user.name };
+      if (x.userId === myId) {
+        upsertUserCache({ id: myId, name: user!.name, photo: user!.photo, age: user!.age, city: user!.city });
+        const myPhoto = resolvePhotoUrl(user!.photo) || FALLBACK_AVATAR;
+        return { ...x, userAge: user!.age, userCity: user!.city, userPhoto: myPhoto, userName: user!.name };
       }
       return x;
     });
@@ -147,11 +169,9 @@ const GeneralChat = () => {
 
     apply();
 
-    // ✅ observa mudanças de altura (colapsar/fechar)
     const ro = new ResizeObserver(() => apply());
     ro.observe(el);
 
-    // ✅ fallback extra (font loading / layout async)
     const raf1 = requestAnimationFrame(apply);
     const raf2 = requestAnimationFrame(apply);
 
@@ -164,7 +184,6 @@ const GeneralChat = () => {
       window.removeEventListener("resize", apply);
     };
   }, []);
-
 
   // ✅ controla stick-to-bottom + mostra setinha quando subir
   useEffect(() => {
@@ -183,7 +202,7 @@ const GeneralChat = () => {
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
-  // ✅ initial load: pega 80 e abre no final
+  // ✅ initial load
   useEffect(() => {
     (async () => {
       try {
@@ -205,7 +224,7 @@ const GeneralChat = () => {
     })();
   }, [toast, user]);
 
-  // ✅ polling mensagens novas + trim pra 80
+  // ✅ polling mensagens novas
   useEffect(() => {
     const interval = setInterval(async () => {
       try {
@@ -284,17 +303,14 @@ const GeneralChat = () => {
     });
   };
 
-  // ✅ calcula onde o miolo deve terminar (antes do input + nav)
-  const bottomPad = BOTTOM_NAV_PX + COMPOSER_PX + GAP_PX;
-
   return (
     <div className="h-full w-full">
-      {/* ✅ TOPO FIXO (sempre visível) */}
+      {/* ✅ TOPO FIXO */}
       <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background px-4 pt-3 pb-2">
         <SafetyBanner />
       </div>
 
-      {/* ✅ MIOLO: mensagens com scroll (entre topo e input) */}
+      {/* ✅ MIOLO */}
       <div
         ref={listRef}
         className="overflow-y-auto px-4 py-4 flex flex-col gap-4"
@@ -303,18 +319,18 @@ const GeneralChat = () => {
           top: topPx,
           left: 0,
           right: 0,
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX, // para não ficar por baixo do input
-          paddingBottom: GAP_PX, // respiro interno
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX,
+          paddingBottom: GAP_PX,
         }}
       >
         {messages.map((msg) => {
-          const isMe = msg.userId === user?.id;
+          const isMe = msg.userId === myId;
 
           return (
             <div key={msg.id} className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}>
               <div className={`flex items-end gap-2 max-w-[85%] ${isMe ? "flex-row-reverse" : ""}`}>
                 {!isMe && (
-                  <button onClick={() => setSelectedUser(msg)} className="shrink-0">
+                  <button onClick={() => setSelectedUser(msg)} className="shrink-0 flex flex-col items-center">
                     <img
                       src={msg.userPhoto || FALLBACK_AVATAR}
                       alt={msg.userName}
@@ -324,6 +340,17 @@ const GeneralChat = () => {
                         if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
                       }}
                     />
+
+                    {/* ✅ Status abaixo do avatar */}
+                    <span
+                      className={[
+                        "mt-1 text-[11px] font-bold tracking-wide",
+                        isOnline(msg.userId) ? "text-emerald-600" : "text-muted-foreground",
+                      ].join(" ")}
+                      aria-label={isOnline(msg.userId) ? "Online" : "Offline"}
+                    >
+                      {isOnline(msg.userId) ? "Online" : "Offline"}
+                    </span>
                   </button>
                 )}
 
@@ -354,7 +381,6 @@ const GeneralChat = () => {
 
         <div ref={bottomRef} />
 
-        {/* ✅ BOTÃO "DESCER" (aparece quando sobe) */}
         {showScrollDown && (
           <button
             type="button"
@@ -364,9 +390,7 @@ const GeneralChat = () => {
               scrollToBottom("smooth");
             }}
             className="fixed z-50 left-1/2 -translate-x-1/2"
-            style={{
-              bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10, // acima do input
-            }}
+            style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10 }}
             aria-label="Ir para a mensagem mais recente"
           >
             <div className="rounded-full shadow-lg border bg-background px-3 py-2 flex items-center gap-2">
@@ -377,7 +401,7 @@ const GeneralChat = () => {
         )}
       </div>
 
-      {/* ✅ INPUT FIXO acima do menu */}
+      {/* ✅ INPUT FIXO */}
       <div
         className="fixed left-0 right-0 z-50 border-t border-border bg-card"
         style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}

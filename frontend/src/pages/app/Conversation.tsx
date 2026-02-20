@@ -18,6 +18,8 @@ import { createReport, blockUser, unblockUser, listBlocks } from "@/services/mod
 import { FALLBACK_AVATAR } from "@/lib/avatar";
 import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
+import { usePresence } from "@/hooks/usePresenceUsers";
+import { usePresencePing } from "@/hooks/usePresencePing";
 
 type PrivateMessageUI = {
   id: string;
@@ -100,6 +102,18 @@ const Conversation = () => {
   const lastIdRef = useRef<number>(0);
 
   const stickToBottomRef = useRef(true);
+
+  // ✅ ID do usuário logado normalizado (evita string vs number)
+  const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
+
+  // ✅ presence ping (atualiza last_seen_at do logado)
+  usePresencePing(60_000);
+
+  // ✅ presence do "outro usuário" (apenas 1 id)
+  const { isOnline: isOtherOnline, lastSeenAt: otherLastSeenAt } = usePresence(
+    otherUser?.id ? [otherUser.id] : [],
+    90_000
+  );
 
   const otherIsBlocked = useMemo(() => {
     if (!otherUser) return false;
@@ -377,7 +391,12 @@ const Conversation = () => {
     return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
   };
 
-  const bottomPad = BOTTOM_NAV_PX + COMPOSER_PX + GAP_PX;
+  const formatSeen = (ts: string | null) => {
+    if (!ts) return "—";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "—";
+    return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+  };
 
   return (
     <div className="h-full w-full">
@@ -389,24 +408,42 @@ const Conversation = () => {
             <ArrowLeft className="h-6 w-6" />
           </button>
 
-          <img
-            src={otherUser?.photo || FALLBACK_AVATAR}
-            alt={otherUser?.name || "User"}
-            className="w-10 h-10 rounded-full object-cover"
-            onError={(e) => {
-              const img = e.currentTarget;
-              if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-            }}
-          />
+          <div className="relative">
+            <img
+              src={otherUser?.photo || FALLBACK_AVATAR}
+              alt={otherUser?.name || "User"}
+              className="w-10 h-10 rounded-full object-cover"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+              }}
+            />
+            {/* bolinha online */}
+            {otherUser?.id && (
+              <span
+                className={[
+                  "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background",
+                  isOtherOnline(otherUser.id) ? "bg-emerald-500" : "bg-muted-foreground/40",
+                ].join(" ")}
+                title={isOtherOnline(otherUser.id) ? "Online" : "Offline"}
+              />
+            )}
+          </div>
 
           <div className="flex-1 min-w-0">
             <p className="font-bold truncate">{otherUser?.name || "Conversa"}</p>
 
+            <p className="text-xs text-muted-foreground truncate">
+              {otherUser?.id
+                ? isOtherOnline(otherUser.id)
+                  ? "Online agora"
+                  : `Visto ${formatSeen(otherLastSeenAt(otherUser.id))}`
+                : "—"}
+            </p>
+
             {(otherUser?.age || otherUser?.city) && (
               <p className="text-xs text-muted-foreground truncate">
-                {[otherUser?.age ? `${otherUser.age} anos` : null, otherUser?.city ?? null]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {[otherUser?.age ? `${otherUser.age} anos` : null, otherUser?.city ?? null].filter(Boolean).join(" · ")}
               </p>
             )}
           </div>
@@ -445,7 +482,7 @@ const Conversation = () => {
           top: topPx,
           left: 0,
           right: 0,
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX, // não fica atrás do input
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX,
           paddingBottom: GAP_PX,
         }}
       >
@@ -453,14 +490,16 @@ const Conversation = () => {
           <p className="text-center text-muted-foreground py-8">Envie uma mensagem para iniciar a conversa.</p>
         ) : (
           messages.map((msg) => {
-            const isMe = msg.senderId === user?.id;
+            const isMe = msg.senderId === myId;
             return (
               <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                 <div className={isMe ? "chat-bubble-sent" : "chat-bubble-received"}>
                   <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                   <p
-                    className={`text-xs mt-1 ${isMe ? "text-primary-foreground/60" : "text-muted-foreground"
-                      } text-right`}
+                    className={[
+                      "text-xs mt-1 text-right",
+                      isMe ? "text-primary-foreground/60" : "text-muted-foreground",
+                    ].join(" ")}
                   >
                     {formatTime(msg.timestamp)}
                   </p>
@@ -505,8 +544,10 @@ const Conversation = () => {
                 <button
                   key={r}
                   onClick={() => setReason(r)}
-                  className={`text-left px-4 py-3 rounded-xl border font-semibold ${reason === r ? "border-primary bg-primary/10" : "border-border hover:bg-muted"
-                    }`}
+                  className={[
+                    "text-left px-4 py-3 rounded-xl border font-semibold",
+                    reason === r ? "border-primary bg-primary/10" : "border-border hover:bg-muted",
+                  ].join(" ")}
                 >
                   {r}
                 </button>

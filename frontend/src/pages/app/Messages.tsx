@@ -15,6 +15,8 @@ import {
 } from "@/services/chat";
 import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
+import { usePresence } from "@/hooks/usePresenceUsers";
+import { usePresencePing } from "@/hooks/usePresencePing";
 
 type PrivateConversationUI = {
   id: string; // conversation_id
@@ -43,6 +45,9 @@ const Messages = () => {
   const [receivedInvites, setReceivedInvites] = useState<PrivateInvite[]>([]);
   const [convos, setConvos] = useState<PrivateConversationItem[]>([]);
 
+  // ✅ ping do logado
+  usePresencePing(60_000);
+
   const reload = async () => {
     try {
       const inv = await listInvites();
@@ -63,7 +68,6 @@ const Messages = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ✅ Convites agora com nome/foto/idade/cidade
   const pendingInvites: InviteUI[] = useMemo(() => {
     return (receivedInvites || []).map((inv) => {
       const id = String(inv.from_user_id);
@@ -79,7 +83,7 @@ const Messages = () => {
       upsertUserCache({
         id,
         name,
-        photo: inv.from_user_foto_url || cached?.photo, // salva RAW
+        photo: inv.from_user_foto_url || cached?.photo,
         age: inv.from_user_idade ?? cached?.age,
         city: inv.from_user_cidade ?? cached?.city,
       });
@@ -102,7 +106,7 @@ const Messages = () => {
       upsertUserCache({
         id,
         name: c.other_user_nome,
-        photo: c.other_user_foto_url || cached?.photo, // salva RAW
+        photo: c.other_user_foto_url || cached?.photo,
         age: c.other_user_idade ?? cached?.age,
         city: c.other_user_cidade ?? cached?.city,
       });
@@ -119,6 +123,16 @@ const Messages = () => {
       };
     });
   }, [convos]);
+
+  // ✅ presence só de quem aparece na tela (invites + convos)
+  const visibleIds = useMemo(() => {
+    const s = new Set<number>();
+    for (const inv of pendingInvites) s.add(Number(inv.fromUserId));
+    for (const c of activeConvos) s.add(Number(c.participantId));
+    return Array.from(s).filter((n) => Number.isFinite(n) && n > 0);
+  }, [pendingInvites, activeConvos]);
+
+  const { isOnline } = usePresence(visibleIds, 90_000);
 
   const acceptInvite = async (inviteId: number) => {
     try {
@@ -159,17 +173,33 @@ const Messages = () => {
             {pendingInvites.map((inv) => (
               <div key={inv.id} className="card-warm">
                 <div className="flex items-center gap-3 mb-3">
-                  <img
-                    src={inv.photo}
-                    alt={inv.name}
-                    className="w-12 h-12 rounded-full object-cover"
-                    onError={(e) => {
-                      const img = e.currentTarget;
-                      if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-                    }}
-                  />
+                  <div className="relative">
+                    <img
+                      src={inv.photo}
+                      alt={inv.name}
+                      className="w-12 h-12 rounded-full object-cover"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                      }}
+                    />
+                    <span
+                      className={[
+                        "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background",
+                        isOnline(inv.fromUserId) ? "bg-emerald-500" : "bg-muted-foreground/40",
+                      ].join(" ")}
+                      title={isOnline(inv.fromUserId) ? "Online" : "Offline"}
+                    />
+                  </div>
+
                   <div className="flex-1 min-w-0">
-                    <p className="font-bold truncate">{inv.name}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold truncate">{inv.name}</p>
+                      <span className="text-xs text-muted-foreground shrink-0">
+                        {isOnline(inv.fromUserId) ? "Online" : "Offline"}
+                      </span>
+                    </div>
+
                     <p className="text-sm text-muted-foreground truncate">
                       {inv.age ? `${inv.age} anos` : "—"} · {inv.city || "—"}
                     </p>
@@ -209,18 +239,31 @@ const Messages = () => {
               }
               className="card-warm flex items-center gap-3 text-left hover:shadow-md transition-shadow"
             >
-              <img
-                src={c.participantPhoto}
-                alt={c.participantName}
-                className="w-14 h-14 rounded-full object-cover"
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-                }}
-              />
+              <div className="relative">
+                <img
+                  src={c.participantPhoto}
+                  alt={c.participantName}
+                  className="w-14 h-14 rounded-full object-cover"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                  }}
+                />
+                <span
+                  className={[
+                    "absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-background",
+                    isOnline(c.participantId) ? "bg-emerald-500" : "bg-muted-foreground/40",
+                  ].join(" ")}
+                  title={isOnline(c.participantId) ? "Online" : "Offline"}
+                />
+              </div>
+
               <div className="flex-1 min-w-0">
                 <div className="flex justify-between items-baseline">
-                  <p className="font-bold truncate">{c.participantName}</p>
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">{c.participantName}</p>
+                    <p className="text-xs text-muted-foreground">{isOnline(c.participantId) ? "Online" : "Offline"}</p>
+                  </div>
                   <span className="text-xs text-muted-foreground shrink-0 ml-2">{formatTime(c.lastMessageTime)}</span>
                 </div>
                 <p className="text-muted-foreground text-sm truncate mt-1">{c.lastMessage || "Abrir conversa"}</p>

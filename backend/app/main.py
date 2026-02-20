@@ -18,6 +18,9 @@ from app.routes.me import router as me_router
 # ✅ USERS (NOVO ROUTER)
 from app.routes.users import router as users_router
 
+# ROta online
+from app.routes.presence import router as presence_router
+
 # ✅ ADMIN
 from app.routes.admin_users import router as admin_users_router
 from app.routes.admin_reports import router as admin_reports_router
@@ -52,6 +55,9 @@ app.include_router(reports_router)
 
 # ✅ USERS
 app.include_router(users_router)
+
+# Rota online
+app.include_router(presence_router)
 
 # ✅ ADMIN
 app.include_router(admin_users_router)

@@ -1,5 +1,4 @@
 // PATH: src/pages/app/Members.tsx
-
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -9,6 +8,8 @@ import { createInvite, listInvites } from "@/services/chat";
 import { ApiError } from "@/lib/api";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
 import { resolvePhotoUrl } from "@/lib/media";
+import { usePresence } from "@/hooks/usePresenceUsers";
+import { usePresencePing } from "@/hooks/usePresencePing";
 import {
     UserPlus,
     Users2,
@@ -30,6 +31,9 @@ export default function Members() {
     const [offset, setOffset] = useState(0);
     const limit = 24;
 
+    // ✅ ping do logado
+    usePresencePing(60_000);
+
     // ✅ Para ocultar imediatamente após clicar (UX)
     const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
 
@@ -40,23 +44,20 @@ export default function Members() {
         name: "",
     }));
 
-    // ✅ Buscar convites (pra esconder quem já está com convite enviado pendente)
+    // ✅ Buscar convites
     const { data: invitesData, isFetching: isFetchingInvites } = useQuery({
         queryKey: ["invites"],
         queryFn: () => listInvites(),
         staleTime: 10_000,
-        refetchInterval: 15_000, // revalida e faz a pessoa "voltar" se ignorar
+        refetchInterval: 15_000,
     });
 
     const sentPendingIds = useMemo(() => {
         const ids = new Set<number>();
-        for (const inv of invitesData?.sent_pending ?? []) {
-            ids.add(inv.to_user_id);
-        }
+        for (const inv of invitesData?.sent_pending ?? []) ids.add(inv.to_user_id);
         return ids;
     }, [invitesData]);
 
-    // ✅ Combine: pendentes + os ocultados instantaneamente
     const excludedIds = useMemo(() => {
         const s = new Set<number>();
         for (const id of sentPendingIds) s.add(id);
@@ -74,7 +75,6 @@ export default function Members() {
 
     const rawItems = data?.items ?? [];
 
-    // ✅ Filtra da UI quem está com convite pendente/enviado
     const items = useMemo(() => {
         return rawItems.filter((u) => !excludedIds.has(u.id));
     }, [rawItems, excludedIds]);
@@ -86,6 +86,10 @@ export default function Members() {
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const canPrev = offset > 0 && !isFetching;
     const canNext = hasMore && !isFetching;
+
+    // ✅ presence só dos cards visíveis
+    const visibleIds = useMemo(() => items.map((u) => u.id), [items]);
+    const { isOnline } = usePresence(visibleIds, 90_000);
 
     function avatarUrl(u: MemberCard) {
         const raw = u.foto_url || "";
@@ -100,7 +104,6 @@ export default function Members() {
     }
 
     async function onInvite(userId: number) {
-        // ✅ some instantaneamente (UX)
         setHiddenIds((prev) => {
             const next = new Set(prev);
             next.add(userId);
@@ -115,10 +118,8 @@ export default function Members() {
                 description: "A pessoa vai receber um pedido para conversar no privado.",
             });
 
-            // ✅ puxa o estado real dos convites (pra manter consistente)
             qc.invalidateQueries({ queryKey: ["invites"] });
         } catch (e: any) {
-            // ✅ se deu erro, volta o card
             setHiddenIds((prev) => {
                 const next = new Set(prev);
                 next.delete(userId);
@@ -152,7 +153,6 @@ export default function Members() {
     }
 
     return (
-        // ✅ precisa ter padding-bottom SEMPRE (desktop e mobile), pois o menu inferior é fixed no AppLayout
         <div className="px-4 py-6 pb-28">
             <div className="max-w-5xl mx-auto space-y-5">
                 {/* Header */}
@@ -161,15 +161,11 @@ export default function Members() {
                         <Users2 className="h-6 w-6" />
                         <div>
                             <p className="text-xl font-bold leading-tight">Membros</p>
-                            <p className="text-muted-foreground text-sm">
-                                {isLoading ? "Carregando..." : `${total} encontrados`}
-                            </p>
+                            <p className="text-muted-foreground text-sm">{isLoading ? "Carregando..." : `${total} encontrados`}</p>
                         </div>
                     </div>
 
-                    {/* ✅ Desktop mantém como está; Mobile quebra em 2 colunas 50/50 */}
                     <div className="flex flex-wrap items-center gap-2 w-auto sm:w-auto">
-                        {/* Mobile: dois botões 50% */}
                         <div className="grid grid-cols-2 gap-2 w-full sm:hidden">
                             <Button
                                 className="w-full"
@@ -193,7 +189,6 @@ export default function Members() {
                             </Button>
                         </div>
 
-                        {/* Desktop: inline + refresh */}
                         <div className="hidden sm:flex items-center gap-2">
                             <Button
                                 variant={gender === "MASCULINO" ? "default" : "outline"}
@@ -214,17 +209,11 @@ export default function Members() {
                                 Feminino
                             </Button>
 
-                            <Button
-                                variant="outline"
-                                onClick={() => refetch()}
-                                disabled={isFetching}
-                                title="Atualizar lista"
-                            >
+                            <Button variant="outline" onClick={() => refetch()} disabled={isFetching} title="Atualizar lista">
                                 <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
                             </Button>
                         </div>
 
-                        {/* Mobile: refresh embaixo */}
                         <div className="sm:hidden w-full">
                             <Button
                                 variant="outline"
@@ -252,22 +241,31 @@ export default function Members() {
                         {items.map((u) => (
                             <div key={u.id} className="card-warm p-4 hover:shadow-md transition-shadow">
                                 <div className="flex items-center gap-4">
-                                    {/* Avatar maior e clicável */}
                                     <button
                                         type="button"
                                         onClick={() => openPhoto(u)}
                                         className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-offset-2"
                                         title="Abrir foto"
                                     >
-                                        <img
-                                            src={avatarUrl(u)}
-                                            alt={u.nome}
-                                            className="h-16 w-16 rounded-full object-cover"
-                                        />
+                                        <div className="relative">
+                                            <img src={avatarUrl(u)} alt={u.nome} className="h-16 w-16 rounded-full object-cover" />
+                                            <span
+                                                className={[
+                                                    "absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-background",
+                                                    isOnline(u.id) ? "bg-emerald-500" : "bg-muted-foreground/40",
+                                                ].join(" ")}
+                                                title={isOnline(u.id) ? "Online" : "Offline"}
+                                            />
+                                        </div>
                                     </button>
 
                                     <div className="flex-1 min-w-0">
-                                        <p className="font-bold text-base truncate">{u.nome}</p>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="font-bold text-base truncate">{u.nome}</p>
+                                            <span className="text-xs text-muted-foreground shrink-0">
+                                                {isOnline(u.id) ? "Online" : "Offline"}
+                                            </span>
+                                        </div>
 
                                         <div className="mt-1 flex flex-col gap-1">
                                             <div className="flex items-center gap-2 text-sm text-muted-foreground truncate">
@@ -285,11 +283,7 @@ export default function Members() {
 
                                 {/* CTA */}
                                 <div className="mt-4">
-                                    <Button
-                                        onClick={() => onInvite(u.id)}
-                                        className="w-full"
-                                        title="Enviar convite para conversa privada"
-                                    >
+                                    <Button onClick={() => onInvite(u.id)} className="w-full" title="Enviar convite para conversa privada">
                                         <UserPlus className="h-4 w-4 mr-2" />
                                         Convidar para conversa privada
                                     </Button>
@@ -301,13 +295,8 @@ export default function Members() {
 
                 {/* Footer / Paginação */}
                 <div className="pt-2">
-                    {/* Desktop */}
                     <div className="hidden sm:flex items-center justify-between">
-                        <Button
-                            variant="outline"
-                            disabled={!canPrev}
-                            onClick={() => setOffset((v) => Math.max(0, v - limit))}
-                        >
+                        <Button variant="outline" disabled={!canPrev} onClick={() => setOffset((v) => Math.max(0, v - limit))}>
                             <ChevronLeft className="h-4 w-4 mr-2" />
                             Voltar
                         </Button>
@@ -325,7 +314,6 @@ export default function Members() {
                         </Button>
                     </div>
 
-                    {/* Mobile */}
                     <div className="sm:hidden grid gap-2">
                         <div className="grid grid-cols-2 gap-2">
                             <Button
@@ -338,11 +326,7 @@ export default function Members() {
                                 Voltar
                             </Button>
 
-                            <Button
-                                className="w-full justify-center"
-                                disabled={!canNext}
-                                onClick={() => setOffset((v) => v + limit)}
-                            >
+                            <Button className="w-full justify-center" disabled={!canNext} onClick={() => setOffset((v) => v + limit)}>
                                 Mais
                                 <ChevronRight className="h-5 w-5 ml-2" />
                             </Button>
@@ -379,11 +363,7 @@ export default function Members() {
                         </div>
 
                         <div className="p-4 flex items-center justify-center">
-                            <img
-                                src={photoModal.url}
-                                alt={photoModal.name}
-                                className="max-h-[70vh] w-auto rounded-lg object-contain"
-                            />
+                            <img src={photoModal.url} alt={photoModal.name} className="max-h-[70vh] w-auto rounded-lg object-contain" />
                         </div>
                     </div>
                 </div>
