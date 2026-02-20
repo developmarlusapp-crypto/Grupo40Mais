@@ -2,12 +2,17 @@
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { Home, MessageCircle, Users } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+
+import NewUserBanner from "@/components/NewUserBanner";
+import { useLatestUserBanner } from "@/hooks/useLatestUserBanner";
 
 const AppLayout = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  const { latest, open, close } = useLatestUserBanner(45_000);
 
   useEffect(() => {
     if (!user) navigate("/login", { replace: true });
@@ -26,12 +31,35 @@ const AppLayout = () => {
     return location.pathname.startsWith(path);
   };
 
+  // ✅ Detecta telas com composer (input fixo): chat geral e conversa privada
+  const isChatScreen = useMemo(() => {
+    const p = location.pathname || "";
+    if (p.startsWith("/app/chat-geral")) return true;
+    // conversa privada: /app/messages/:id
+    if (/^\/app\/messages\/[^/]+$/.test(p)) return true;
+    return false;
+  }, [location.pathname]);
+
+  /**
+   * ✅ Offsets:
+   * - Padrão antigo: 84px (fica acima do nav e mantém a UI igual)
+   * - Chat: sobe acima do nav + composer + gap (mesmos números usados nos chats)
+   */
+  const BOTTOM_NAV_PX = 72;
+  const COMPOSER_PX = 64;
+  const GAP_PX = 12;
+
+  const defaultOffset = 84;
+  const chatOffset = BOTTOM_NAV_PX + COMPOSER_PX + GAP_PX; // 148
+
+  const bannerOffset = isChatScreen ? chatOffset : defaultOffset;
+
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      {/* ✅ REMOVIDO: header "Olá, Fulano" (menu topo) */}
+      {/* ✅ Tarja "Novo registro" global (persiste enquanto navega)
+          ✅ Agora com offset dinâmico pra não ficar atrás do input no chat */}
+      <NewUserBanner user={latest} open={open} onClose={close} bottomOffsetPx={bannerOffset} />
 
-      {/* ✅ Importante: no chat a gente trabalha com fixed (banner + input),
-          então o main não deve scrollar */}
       <main className="flex-1 overflow-hidden">
         <Outlet />
       </main>

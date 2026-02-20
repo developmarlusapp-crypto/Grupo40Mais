@@ -7,7 +7,7 @@ from sqlalchemy import func, exists, and_
 from app.db.session import get_db
 from app.models.user import User
 from app.models.block import Block
-from app.schemas.user import MembersBrowseResponse, MembersBrowseItem
+from app.schemas.user import MembersBrowseResponse, MembersBrowseItem, LatestUserResponse
 from app.utils.deps import get_current_active_user
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -65,3 +65,39 @@ def browse_members(
         total=int(total),
         has_more=bool(has_more),
     )
+
+
+@router.get("/latest", response_model=LatestUserResponse | None)
+def latest_user(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    """
+    Retorna o último usuário cadastrado (para exibir tarja de "Novo registro").
+    Regras:
+      - só conta ativa
+      - não deletado
+      - não admin
+      - não eu mesmo
+      - respeita bloqueios 2 vias
+    """
+    query = db.query(User).filter(
+        User.deleted_at.is_(None),
+        User.conta_ativa == 1,
+        User.role != "ADMIN",
+        User.id != user.id,
+    )
+
+    blocked_by_me = exists().where(
+        and_(Block.blocker_user_id == user.id, Block.blocked_user_id == User.id)
+    )
+    blocked_me = exists().where(
+        and_(Block.blocker_user_id == User.id, Block.blocked_user_id == user.id)
+    )
+    query = query.filter(~blocked_by_me, ~blocked_me)
+
+    row = query.order_by(User.id.desc()).first()
+    if not row:
+        return None
+
+    return LatestUserResponse.model_validate(row)

@@ -40,3 +40,18 @@ class MembersBrowseResponse(BaseModel):
     items: list[MembersBrowseItem]
     total: int
     has_more: bool
+
+
+# -------------------------
+# Users (Latest)
+# -------------------------
+class LatestUserResponse(BaseModel):
+    id: int
+    nome: str
+    idade: int | None = None
+    cidade: str | None = None
+    foto_url: str | None = None
+    created_at: datetime | None = None
+
+    class Config:
+        from_attributes = True

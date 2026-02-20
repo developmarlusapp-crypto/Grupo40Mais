@@ -58,7 +58,8 @@ const Safety = () => {
   }, [blockedIds]);
 
   return (
-    <div className="px-4 py-6 max-w-md mx-auto">
+    // ✅ padding-bottom para não ficar atrás do menu inferior fixo
+    <div className="px-4 py-6 pb-28 max-w-md mx-auto">
       <button onClick={() => navigate("/app")} className="text-primary font-semibold mb-4 flex items-center gap-2">
         <ArrowLeft className="h-5 w-5" /> Voltar
       </button>

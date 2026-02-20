@@ -32,3 +32,19 @@ export async function browseMembers(params: {
         auth: true,
     });
 }
+
+export type LatestUser = {
+    id: number;
+    nome: string;
+    idade?: number | null;
+    cidade?: string | null;
+    foto_url?: string | null;
+    created_at?: string | null;
+};
+
+export async function getLatestUser() {
+    return apiFetch<LatestUser | null>(`/users/latest`, {
+        method: "GET",
+        auth: true,
+    });
+}

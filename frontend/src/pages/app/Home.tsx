@@ -20,7 +20,8 @@ const Home = () => {
   ];
 
   return (
-    <div className="px-4 py-6">
+    // ✅ padding-bottom para não ficar atrás do menu inferior fixo
+    <div className="px-4 py-6 pb-28">
       <div className="grid gap-4 max-w-md mx-auto">
         {cards.map((item) => (
           <button
