@@ -1,5 +1,12 @@
 // PATH: src/services/chat.ts
+
 import { apiFetch } from "@/lib/api";
+
+export type ReplyPreview = {
+    id: number;
+    sender_nome: string;
+    content_snippet: string;
+};
 
 export type PublicMessage = {
     id: number;
@@ -13,6 +20,10 @@ export type PublicMessage = {
 
     content: string;
     created_at: string;
+
+    // ✅ NOVO
+    reply_to_message_id?: number | null;
+    reply_preview?: ReplyPreview | null;
 };
 
 export async function listPublicMessages(sinceId?: number, limit = 100) {
@@ -26,10 +37,13 @@ export async function listPublicMessages(sinceId?: number, limit = 100) {
     );
 }
 
-export async function sendPublicMessage(content: string) {
+export async function sendPublicMessage(content: string, replyToMessageId?: number | null) {
+    const body: any = { content };
+    if (replyToMessageId) body.reply_to_message_id = replyToMessageId;
+
     return apiFetch<PublicMessage>("/chat/public/messages", {
         method: "POST",
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(body),
         auth: true,
     });
 }
@@ -45,7 +59,6 @@ export type PrivateInvite = {
     created_at: string;
     responded_at: string | null;
 
-    // ✅ NOVO (vem do backend agora)
     from_user_nome?: string | null;
     from_user_foto_url?: string | null;
     from_user_idade?: number | null;
@@ -104,6 +117,10 @@ export type PrivateMessage = {
 
     content: string;
     created_at: string;
+
+    // ✅ NOVO
+    reply_to_message_id?: number | null;
+    reply_preview?: ReplyPreview | null;
 };
 
 export async function listPrivateMessages(conversationId: number, sinceId?: number, limit = 100) {
@@ -117,10 +134,13 @@ export async function listPrivateMessages(conversationId: number, sinceId?: numb
     );
 }
 
-export async function sendPrivateMessage(conversationId: number, content: string) {
+export async function sendPrivateMessage(conversationId: number, content: string, replyToMessageId?: number | null) {
+    const body: any = { content };
+    if (replyToMessageId) body.reply_to_message_id = replyToMessageId;
+
     return apiFetch<PrivateMessage>(`/chat/private/${conversationId}/messages`, {
         method: "POST",
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(body),
         auth: true,
     });
 }

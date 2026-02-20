@@ -1,9 +1,10 @@
 // PATH: src/pages/app/Conversation.tsx
+
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowLeft, Send, ShieldOff, ShieldCheck, Flag } from "lucide-react";
+import { ArrowLeft, Send, ShieldOff, ShieldCheck, Flag, CornerUpLeft } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import SafetyBanner from "@/components/SafetyBanner";
 import { useToast } from "@/hooks/use-toast";
@@ -21,6 +22,12 @@ import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
 
+type ReplyPreviewUI = {
+  id: string;
+  senderName: string;
+  snippet: string;
+};
+
 type PrivateMessageUI = {
   id: string;
   conversationId: string;
@@ -28,6 +35,10 @@ type PrivateMessageUI = {
   senderName: string;
   text: string;
   timestamp: string;
+
+  // ✅ NOVO
+  replyToMessageId?: string | null;
+  replyPreview?: ReplyPreviewUI | null;
 };
 
 const toUi = (m: ApiPrivateMessage): PrivateMessageUI => ({
@@ -37,6 +48,10 @@ const toUi = (m: ApiPrivateMessage): PrivateMessageUI => ({
   senderName: m.sender_nome,
   text: m.content,
   timestamp: m.created_at,
+  replyToMessageId: m.reply_to_message_id ? String(m.reply_to_message_id) : null,
+  replyPreview: m.reply_preview
+    ? { id: String(m.reply_preview.id), senderName: m.reply_preview.sender_nome, snippet: m.reply_preview.content_snippet }
+    : null,
 });
 
 type NavState = {
@@ -61,6 +76,9 @@ const BOTTOM_NAV_PX = 72;
 const COMPOSER_PX = 64;
 const GAP_PX = 12;
 
+// ✅ NOVO: altura do card de resposta (mais bonito e com respiro)
+const REPLY_BAR_PX = 72;
+
 // ✅ fallback de altura do topo (header + banner). A gente mede certinho via ref.
 const TOP_FALLBACK_PX = 132;
 
@@ -77,6 +95,10 @@ const Conversation = () => {
 
   const [messages, setMessages] = useState<PrivateMessageUI[]>([]);
   const [text, setText] = useState("");
+
+  // ✅ NOVO: reply state
+  const [replyingTo, setReplyingTo] = useState<PrivateMessageUI | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const [otherUser, setOtherUser] = useState<{
     id: string;
@@ -102,6 +124,9 @@ const Conversation = () => {
   const lastIdRef = useRef<number>(0);
 
   const stickToBottomRef = useRef(true);
+
+  // ✅ garante scroll inicial após render (evita voltar pro topo ao reabrir)
+  const didInitialScrollRef = useRef(false);
 
   // ✅ ID do usuário logado normalizado (evita string vs number)
   const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
@@ -135,7 +160,12 @@ const Conversation = () => {
     });
   };
 
-  // ✅ mede altura real do topo (header + banner) e acompanha alterações
+  const startReply = (m: PrivateMessageUI) => {
+    setReplyingTo(m);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  // ✅ mede altura real do topo (header + banner)
   useEffect(() => {
     const el = topRef.current;
     if (!el) return;
@@ -163,7 +193,7 @@ const Conversation = () => {
     };
   }, []);
 
-  // ✅ controla stick-to-bottom (pra auto scroll quando chega msg nova)
+  // ✅ controla stick-to-bottom
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
@@ -183,7 +213,6 @@ const Conversation = () => {
     (async () => {
       const cached = state.otherUserId ? getUserFromCache(state.otherUserId) : null;
 
-      // veio do navigate state
       if (state.otherUserId && state.otherUserName) {
         const rawPhoto = state.otherUserPhoto || cached?.photo || "";
         const photo = resolvePhotoUrl(rawPhoto) || FALLBACK_AVATAR;
@@ -199,7 +228,7 @@ const Conversation = () => {
         upsertUserCache({
           id: state.otherUserId,
           name: state.otherUserName,
-          photo: state.otherUserPhoto || cached?.photo, // RAW
+          photo: state.otherUserPhoto || cached?.photo,
           age: state.otherUserAge ?? cached?.age,
           city: state.otherUserCity ?? cached?.city,
         });
@@ -207,7 +236,6 @@ const Conversation = () => {
         return;
       }
 
-      // fallback: puxa conversas e acha o other_user_id
       try {
         const res = await listPrivateConversations();
         const match = (res.items || []).find((x) => x.conversation_id === convoIdNum);
@@ -229,7 +257,7 @@ const Conversation = () => {
           upsertUserCache({
             id,
             name: match.other_user_nome,
-            photo: match.other_user_foto_url || c2?.photo, // RAW
+            photo: match.other_user_foto_url || c2?.photo,
             age: match.other_user_idade ?? c2?.age,
             city: match.other_user_cidade ?? c2?.city,
           });
@@ -260,26 +288,41 @@ const Conversation = () => {
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
 
-        // cache opcional
         res.items.forEach((m) => {
           if (m.sender_foto_url || m.sender_idade || m.sender_cidade) {
             const cached = getUserFromCache(String(m.sender_user_id));
             upsertUserCache({
               id: String(m.sender_user_id),
               name: m.sender_nome,
-              photo: m.sender_foto_url || cached?.photo, // RAW
+              photo: m.sender_foto_url || cached?.photo,
               age: (m.sender_idade ?? undefined) || cached?.age,
               city: (m.sender_cidade ?? undefined) || cached?.city,
             });
           }
         });
 
-        scrollToBottom("auto");
       } catch {
         toast({ title: "Conversa não encontrada ou sem acesso.", variant: "destructive" });
       }
     })();
   }, [convoIdNum, toast]);
+
+  // ✅ scroll inicial só depois do DOM renderizar (e após medir o topo)
+  useEffect(() => {
+    if (didInitialScrollRef.current) return;
+    if (messages.length === 0) return;
+    if (!topPx) return;
+
+    didInitialScrollRef.current = true;
+
+    stickToBottomRef.current = true;
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollToBottom("auto");
+      });
+    });
+  }, [messages.length, topPx]);
 
   // ✅ polling mensagens novas
   useEffect(() => {
@@ -296,7 +339,6 @@ const Conversation = () => {
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), lastIdRef.current);
         lastIdRef.current = maxId;
 
-        // cache opcional
         res.items.forEach((m) => {
           if (m.sender_foto_url || m.sender_idade || m.sender_cidade) {
             const cached = getUserFromCache(String(m.sender_user_id));
@@ -330,9 +372,12 @@ const Conversation = () => {
     if (!text.trim() || !user || !convoIdNum) return;
 
     try {
-      const sent = await sendPrivateMessage(convoIdNum, text.trim());
+      const replyId = replyingTo ? Number(replyingTo.id) : null;
+
+      const sent = await sendPrivateMessage(convoIdNum, text.trim(), replyId);
       setMessages((prev) => [...prev, toUi(sent)]);
       setText("");
+      setReplyingTo(null); // ✅ limpa reply
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
       stickToBottomRef.current = true;
@@ -398,11 +443,21 @@ const Conversation = () => {
     return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
   };
 
+  // ✅ long press simples (mobile)
+  const pressTimer = useRef<number | null>(null);
+  const onTouchStartReply = (m: PrivateMessageUI) => {
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = window.setTimeout(() => startReply(m), 450);
+  };
+  const onTouchEndReply = () => {
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+
   return (
     <div className="h-full w-full">
-      {/* ✅ TOPO FIXO: header + banner SEMPRE visível */}
+      {/* ✅ TOPO FIXO */}
       <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background">
-        {/* header do chat privado */}
         <div className="bg-card border-b border-border px-4 py-3 flex items-center gap-3">
           <button onClick={() => navigate("/app/messages")}>
             <ArrowLeft className="h-6 w-6" />
@@ -418,7 +473,6 @@ const Conversation = () => {
                 if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
               }}
             />
-            {/* bolinha online */}
             {otherUser?.id && (
               <span
                 className={[
@@ -467,13 +521,12 @@ const Conversation = () => {
           </button>
         </div>
 
-        {/* banner */}
         <div className="px-4 pt-3 pb-3">
           <SafetyBanner compact />
         </div>
       </div>
 
-      {/* ✅ MIOLO FIXO: mensagens com scroll (entre topo e input) */}
+      {/* ✅ MIOLO */}
       <div
         ref={listRef}
         className="overflow-y-auto px-4 py-4 flex flex-col gap-3"
@@ -482,7 +535,7 @@ const Conversation = () => {
           top: topPx,
           left: 0,
           right: 0,
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX,
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
           paddingBottom: GAP_PX,
         }}
       >
@@ -491,18 +544,55 @@ const Conversation = () => {
         ) : (
           messages.map((msg) => {
             const isMe = msg.senderId === myId;
+
             return (
-              <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
-                <div className={isMe ? "chat-bubble-sent" : "chat-bubble-received"}>
-                  <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-                  <p
-                    className={[
-                      "text-xs mt-1 text-right",
-                      isMe ? "text-primary-foreground/60" : "text-muted-foreground",
-                    ].join(" ")}
-                  >
-                    {formatTime(msg.timestamp)}
-                  </p>
+              <div
+                key={msg.id}
+                className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  startReply(msg);
+                }}
+                onTouchStart={() => onTouchStartReply(msg)}
+                onTouchEnd={onTouchEndReply}
+                onTouchCancel={onTouchEndReply}
+              >
+                <div className="min-w-0 max-w-[85%]">
+                  <div className="mt-1">
+                    <div
+                      className={[
+                        "rounded-2xl px-4 py-3 inline-block max-w-full",
+                        "text-white",
+                        isMe ? "bg-emerald-600 rounded-tr-md" : "bg-[rgb(99,99,147)] rounded-tl-md",
+                      ].join(" ")}
+                    >
+                      {/* ✅ Reply preview dentro da bolha */}
+                      {msg.replyPreview && (
+                        <div className="mb-2 rounded-xl bg-black/15 px-3 py-2 border-l-4 border-white/40">
+                          <p className="text-[12px] font-extrabold text-white/95">
+                            Respondendo a {msg.replyPreview.senderName}
+                          </p>
+                          <p className="text-[12px] text-white/85 line-clamp-2">{msg.replyPreview.snippet}</p>
+                        </div>
+                      )}
+
+                      <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => startReply(msg)}
+                          className="text-[12px] font-bold text-white/90 hover:text-white flex items-center gap-2"
+                          aria-label="Responder esta mensagem"
+                        >
+                          <CornerUpLeft className="h-4 w-4" />
+                          Responder
+                        </button>
+
+                        <p className="text-[11px] text-white/70 text-right">{formatTime(msg.timestamp)}</p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             );
@@ -512,7 +602,43 @@ const Conversation = () => {
         <div ref={bottomRef} />
       </div>
 
-      {/* ✅ INPUT FIXO acima do menu (idêntico ao geral) */}
+      {/* ✅ Reply bar acima do input (layout aprimorado) */}
+      {replyingTo && (
+        <div
+          className="fixed left-0 right-0 z-50"
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: REPLY_BAR_PX }}
+        >
+          <div className="h-full px-4 pb-2 flex items-end">
+            <div className="max-w-2xl mx-auto w-full">
+              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg">
+                <div className="px-4 py-3 flex items-center gap-3">
+                  <div className="shrink-0 rounded-xl bg-muted p-2">
+                    <CornerUpLeft className="h-5 w-5 text-muted-foreground" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-extrabold truncate">Respondendo a {replyingTo.senderName}</p>
+                    <p className="text-xs text-muted-foreground truncate">{replyingTo.text}</p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-10 w-10 p-0 rounded-full"
+                    onClick={() => setReplyingTo(null)}
+                    aria-label="Cancelar resposta"
+                    title="Cancelar"
+                  >
+                    X
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ✅ INPUT FIXO */}
       <div
         className="fixed left-0 right-0 z-50 border-t border-border bg-card"
         style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}
@@ -520,6 +646,7 @@ const Conversation = () => {
         <div className="h-full px-4 py-2 flex items-center">
           <div className="flex gap-3 max-w-2xl mx-auto w-full">
             <Input
+              ref={inputRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && sendMessage()}

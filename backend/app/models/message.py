@@ -1,6 +1,7 @@
 # app/models/message.py
+
 from sqlalchemy import DateTime, ForeignKey, Index, Text, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
 
@@ -20,6 +21,21 @@ class Message(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
+    )
+
+    # ✅ NOVO: reply
+    reply_to_message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    # relacionamento opcional
+    reply_to = relationship(
+        "Message",
+        remote_side="Message.id",
+        uselist=False,
+        lazy="joined",
     )
 
     content: Mapped[str] = mapped_column(Text, nullable=False)

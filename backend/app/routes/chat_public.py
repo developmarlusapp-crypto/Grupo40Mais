@@ -1,7 +1,7 @@
 # PATH: app/routes/chat_public.py
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.db.session import get_db
 from app.models.user import User
@@ -10,11 +10,17 @@ from app.schemas.chat import (
     PublicMessageCreateRequest,
     PublicMessageResponse,
     PublicMessagesListResponse,
+    ReplyPreview,
 )
 from app.utils.deps import get_current_active_user
 from app.utils.chat import get_or_create_public_conversation
 
 router = APIRouter(prefix="/chat/public", tags=["Chat - Public"])
+
+
+def _snippet(txt: str, max_len: int = 80) -> str:
+    s = (txt or "").strip().replace("\n", " ")
+    return (s[: max_len - 1] + "…") if len(s) > max_len else s
 
 
 @router.post("/messages", response_model=PublicMessageResponse)
@@ -32,10 +38,35 @@ def send_public_message(
     if not content:
         raise HTTPException(status_code=400, detail="Mensagem vazia")
 
+    reply_to_id = payload.reply_to_message_id
+
+    reply_preview = None
+    if reply_to_id:
+        # valida se a msg existe e é da mesma conversa
+        reply_msg = (
+            db.query(Message, User.nome)
+            .join(User, User.id == Message.sender_user_id)
+            .filter(Message.id == reply_to_id)
+            .first()
+        )
+        if not reply_msg:
+            raise HTTPException(status_code=400, detail="Mensagem de resposta não encontrada")
+
+        rm, rm_sender_nome = reply_msg
+        if rm.conversation_id != convo.id:
+            raise HTTPException(status_code=400, detail="Mensagem de resposta não pertence a esta conversa")
+
+        reply_preview = ReplyPreview(
+            id=rm.id,
+            sender_nome=rm_sender_nome,
+            content_snippet=_snippet(rm.content),
+        )
+
     msg = Message(
         conversation_id=convo.id,
         sender_user_id=user.id,
         content=content,
+        reply_to_message_id=reply_to_id if reply_to_id else None,
     )
     db.add(msg)
     db.commit()
@@ -46,9 +77,11 @@ def send_public_message(
         conversation_id=msg.conversation_id,
         sender_user_id=msg.sender_user_id,
         sender_nome=user.nome,
-        sender_foto_url=user.foto_url,  # ✅ NOVO
+        sender_foto_url=user.foto_url,
         content=msg.content,
         created_at=str(msg.created_at),
+        reply_to_message_id=msg.reply_to_message_id,
+        reply_preview=reply_preview,
     )
 
 
@@ -64,10 +97,21 @@ def list_public_messages(
 
     convo = get_or_create_public_conversation(db)
 
-    # ✅ agora pega nome + foto_url
+    ReplyMsg = aliased(Message)
+    ReplyUser = aliased(User)
+
     base_q = (
-        db.query(Message, User.nome, User.foto_url)
+        db.query(
+            Message,
+            User.nome,
+            User.foto_url,
+            ReplyMsg.id,
+            ReplyUser.nome,
+            ReplyMsg.content,
+        )
         .join(User, User.id == Message.sender_user_id)
+        .outerjoin(ReplyMsg, ReplyMsg.id == Message.reply_to_message_id)
+        .outerjoin(ReplyUser, ReplyUser.id == ReplyMsg.sender_user_id)
         .filter(Message.conversation_id == convo.id)
     )
 
@@ -86,17 +130,28 @@ def list_public_messages(
         )
         rows = list(reversed(rows_desc))
 
-    items = [
-        PublicMessageResponse(
-            id=m.id,
-            conversation_id=m.conversation_id,
-            sender_user_id=m.sender_user_id,
-            sender_nome=sender_nome,
-            sender_foto_url=foto_url,  # ✅ NOVO
-            content=m.content,
-            created_at=str(m.created_at),
+    items: list[PublicMessageResponse] = []
+    for (m, sender_nome, foto_url, r_id, r_sender_nome, r_content) in rows:
+        rp = None
+        if r_id and r_sender_nome and r_content is not None:
+            rp = ReplyPreview(
+                id=int(r_id),
+                sender_nome=str(r_sender_nome),
+                content_snippet=_snippet(str(r_content)),
+            )
+
+        items.append(
+            PublicMessageResponse(
+                id=m.id,
+                conversation_id=m.conversation_id,
+                sender_user_id=m.sender_user_id,
+                sender_nome=sender_nome,
+                sender_foto_url=foto_url,
+                content=m.content,
+                created_at=str(m.created_at),
+                reply_to_message_id=m.reply_to_message_id,
+                reply_preview=rp,
+            )
         )
-        for (m, sender_nome, foto_url) in rows
-    ]
 
     return PublicMessagesListResponse(conversation_id=convo.id, items=items)

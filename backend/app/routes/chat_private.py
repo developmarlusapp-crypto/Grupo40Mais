@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.db.session import get_db
 from app.models.user import User
@@ -19,12 +19,18 @@ from app.schemas.chat_private import (
     PrivateMessageCreateRequest,
     PrivateMessageResponse,
     PrivateMessagesListResponse,
+    ReplyPreview,
 )
 from app.utils.deps import get_current_active_user
 from app.utils.chat_private import create_private_conversation, user_is_participant
 from app.utils.moderation import is_blocked_between
 
 router = APIRouter(prefix="/chat/private", tags=["Chat - Private"])
+
+
+def _snippet(txt: str, max_len: int = 80) -> str:
+    s = (txt or "").strip().replace("\n", " ")
+    return (s[: max_len - 1] + "…") if len(s) > max_len else s
 
 
 @router.post("/invite", response_model=PrivateInviteResponse)
@@ -68,7 +74,6 @@ def create_invite(
     db.commit()
     db.refresh(inv)
 
-    # ✅ já devolve os dados do remetente (ajuda o front se quiser usar)
     return PrivateInviteResponse(
         id=inv.id,
         from_user_id=inv.from_user_id,
@@ -89,7 +94,6 @@ def list_invites(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
-    # ✅ RECEBIDOS: JOIN com o remetente do convite
     received_rows = (
         db.query(PrivateChatInvite, User)
         .join(User, User.id == PrivateChatInvite.from_user_id)
@@ -102,7 +106,6 @@ def list_invites(
         .all()
     )
 
-    # ✅ ENVIADOS: mantém como estava (não é obrigatório pro seu caso agora)
     sent = (
         db.query(PrivateChatInvite)
         .filter(
@@ -284,10 +287,34 @@ def send_private_message(
     if not content:
         raise HTTPException(status_code=400, detail="Mensagem vazia")
 
+    reply_to_id = payload.reply_to_message_id
+    reply_preview = None
+
+    if reply_to_id:
+        reply_row = (
+            db.query(Message, User.nome)
+            .join(User, User.id == Message.sender_user_id)
+            .filter(Message.id == reply_to_id)
+            .first()
+        )
+        if not reply_row:
+            raise HTTPException(status_code=400, detail="Mensagem de resposta não encontrada")
+
+        rm, rm_sender_nome = reply_row
+        if rm.conversation_id != conversation_id:
+            raise HTTPException(status_code=400, detail="Mensagem de resposta não pertence a esta conversa")
+
+        reply_preview = ReplyPreview(
+            id=rm.id,
+            sender_nome=rm_sender_nome,
+            content_snippet=_snippet(rm.content),
+        )
+
     msg = Message(
         conversation_id=conversation_id,
         sender_user_id=user.id,
         content=content,
+        reply_to_message_id=reply_to_id if reply_to_id else None,
     )
     db.add(msg)
     db.commit()
@@ -303,6 +330,8 @@ def send_private_message(
         sender_cidade=user.cidade,
         content=msg.content,
         created_at=str(msg.created_at),
+        reply_to_message_id=msg.reply_to_message_id,
+        reply_preview=reply_preview,
     )
 
 
@@ -317,9 +346,23 @@ def list_private_messages(
     if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
         raise HTTPException(status_code=403, detail="Você não participa desta conversa")
 
+    ReplyMsg = aliased(Message)
+    ReplyUser = aliased(User)
+
     base_q = (
-        db.query(Message, User.nome, User.foto_url, User.idade, User.cidade)
+        db.query(
+            Message,
+            User.nome,
+            User.foto_url,
+            User.idade,
+            User.cidade,
+            ReplyMsg.id,
+            ReplyUser.nome,
+            ReplyMsg.content,
+        )
         .join(User, User.id == Message.sender_user_id)
+        .outerjoin(ReplyMsg, ReplyMsg.id == Message.reply_to_message_id)
+        .outerjoin(ReplyUser, ReplyUser.id == ReplyMsg.sender_user_id)
         .filter(Message.conversation_id == conversation_id)
     )
 
@@ -338,19 +381,30 @@ def list_private_messages(
         )
         rows = list(reversed(rows_desc))
 
-    items = [
-        PrivateMessageResponse(
-            id=m.id,
-            conversation_id=m.conversation_id,
-            sender_user_id=m.sender_user_id,
-            sender_nome=sender_nome,
-            sender_foto_url=foto_url,
-            sender_idade=idade,
-            sender_cidade=cidade,
-            content=m.content,
-            created_at=str(m.created_at),
+    items: list[PrivateMessageResponse] = []
+    for (m, sender_nome, foto_url, idade, cidade, r_id, r_sender_nome, r_content) in rows:
+        rp = None
+        if r_id and r_sender_nome and r_content is not None:
+            rp = ReplyPreview(
+                id=int(r_id),
+                sender_nome=str(r_sender_nome),
+                content_snippet=_snippet(str(r_content)),
+            )
+
+        items.append(
+            PrivateMessageResponse(
+                id=m.id,
+                conversation_id=m.conversation_id,
+                sender_user_id=m.sender_user_id,
+                sender_nome=sender_nome,
+                sender_foto_url=foto_url,
+                sender_idade=idade,
+                sender_cidade=cidade,
+                content=m.content,
+                created_at=str(m.created_at),
+                reply_to_message_id=m.reply_to_message_id,
+                reply_preview=rp,
+            )
         )
-        for (m, sender_nome, foto_url, idade, cidade) in rows
-    ]
 
     return PrivateMessagesListResponse(conversation_id=conversation_id, items=items)

@@ -1,8 +1,9 @@
 // PATH: src/pages/app/GeneralChat.tsx
+
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Send, ArrowDown } from "lucide-react";
+import { Send, ArrowDown, CornerUpLeft } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import UserProfileModal from "@/components/UserProfileModal";
 import SafetyBanner from "@/components/SafetyBanner";
@@ -17,6 +18,12 @@ import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
 
+type ReplyPreviewUI = {
+  id: string;
+  senderName: string;
+  snippet: string;
+};
+
 type ChatMessageUI = {
   id: string;
   userId: string;
@@ -26,6 +33,10 @@ type ChatMessageUI = {
   userPhoto: string;
   text: string;
   timestamp: string;
+
+  // ✅ NOVO
+  replyToMessageId?: string | null;
+  replyPreview?: ReplyPreviewUI | null;
 };
 
 function toUi(m: PublicMessage): ChatMessageUI {
@@ -54,6 +65,11 @@ function toUi(m: PublicMessage): ChatMessageUI {
     userPhoto: photo,
     text: m.content,
     timestamp: m.created_at,
+
+    replyToMessageId: m.reply_to_message_id ? String(m.reply_to_message_id) : null,
+    replyPreview: m.reply_preview
+      ? { id: String(m.reply_preview.id), senderName: m.reply_preview.sender_nome, snippet: m.reply_preview.content_snippet }
+      : null,
   };
 }
 
@@ -70,6 +86,9 @@ const BOTTOM_NAV_PX = 72;
 const COMPOSER_PX = 64;
 const GAP_PX = 12;
 
+// ✅ NOVO: altura do card de resposta (mais bonito e com respiro)
+const REPLY_BAR_PX = 72;
+
 // ✅ altura do banner do topo (aprox). A gente mede via ref pra ficar perfeito.
 const TOP_FALLBACK_PX = 72;
 
@@ -82,6 +101,10 @@ const GeneralChat = () => {
   const [selectedUser, setSelectedUser] = useState<ChatMessageUI | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
 
+  // ✅ NOVO: reply state
+  const [replyingTo, setReplyingTo] = useState<ChatMessageUI | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
   const listRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -92,6 +115,9 @@ const GeneralChat = () => {
 
   const stickToBottomRef = useRef(true);
   const [showScrollDown, setShowScrollDown] = useState(false);
+
+  // ✅ garante scroll inicial após render (evita voltar pro topo ao reabrir)
+  const didInitialScrollRef = useRef(false);
 
   // ✅ ID do usuário logado normalizado (evita string vs number)
   const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
@@ -106,7 +132,6 @@ const GeneralChat = () => {
       const id = Number(m.userId);
       if (Number.isFinite(id) && id > 0) s.add(id);
     }
-    // opcional: garante o próprio
     if (myId) s.add(Number(myId));
     return Array.from(s);
   }, [messages, myId]);
@@ -131,10 +156,10 @@ const GeneralChat = () => {
 
   const enrichMine = (ui: ChatMessageUI[]) => {
     return ui.map((x) => {
-      if (x.userId === myId) {
-        upsertUserCache({ id: myId, name: user!.name, photo: user!.photo, age: user!.age, city: user!.city });
-        const myPhoto = resolvePhotoUrl(user!.photo) || FALLBACK_AVATAR;
-        return { ...x, userAge: user!.age, userCity: user!.city, userPhoto: myPhoto, userName: user!.name };
+      if (x.userId === myId && user) {
+        upsertUserCache({ id: myId, name: user.name, photo: user.photo, age: user.age, city: user.city });
+        const myPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
+        return { ...x, userAge: user.age, userCity: user.city, userPhoto: myPhoto, userName: user.name };
       }
       return x;
     });
@@ -157,7 +182,12 @@ const GeneralChat = () => {
     });
   };
 
-  // ✅ mede a altura real do banner do topo pra calcular o "miolo" certinho
+  const startReply = (msg: ChatMessageUI) => {
+    setReplyingTo(msg);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  // ✅ mede a altura real do banner do topo
   useEffect(() => {
     const el = topRef.current;
     if (!el) return;
@@ -217,12 +247,28 @@ const GeneralChat = () => {
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
 
-        scrollToBottom("auto");
       } catch {
         toast({ title: "Erro ao carregar mensagens", variant: "destructive" });
       }
     })();
   }, [toast, user]);
+
+  // ✅ scroll inicial só depois do DOM renderizar as mensagens
+  useEffect(() => {
+    if (didInitialScrollRef.current) return;
+    if (messages.length === 0) return;
+
+    didInitialScrollRef.current = true;
+
+    stickToBottomRef.current = true;
+    setShowScrollDown(false);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollToBottom("auto");
+      });
+    });
+  }, [messages.length]);
 
   // ✅ polling mensagens novas
   useEffect(() => {
@@ -258,7 +304,9 @@ const GeneralChat = () => {
     if (!text.trim() || !user) return;
 
     try {
-      const sent = await sendPublicMessage(text.trim());
+      const replyId = replyingTo ? Number(replyingTo.id) : null;
+
+      const sent = await sendPublicMessage(text.trim(), replyId);
       const ui = toUi(sent);
 
       ui.userAge = user.age;
@@ -268,6 +316,7 @@ const GeneralChat = () => {
 
       setMessages((prev) => mergeAppendUniqueTrim(prev, [ui]));
       setText("");
+      setReplyingTo(null); // ✅ limpa reply
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
       stickToBottomRef.current = true;
@@ -303,6 +352,17 @@ const GeneralChat = () => {
     });
   };
 
+  // ✅ long press simples (mobile)
+  const pressTimer = useRef<number | null>(null);
+  const onTouchStartReply = (m: ChatMessageUI) => {
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = window.setTimeout(() => startReply(m), 450);
+  };
+  const onTouchEndReply = () => {
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+
   return (
     <div className="h-full w-full">
       {/* ✅ TOPO FIXO */}
@@ -319,7 +379,7 @@ const GeneralChat = () => {
           top: topPx,
           left: 0,
           right: 0,
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX,
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
           paddingBottom: GAP_PX,
         }}
       >
@@ -327,7 +387,17 @@ const GeneralChat = () => {
           const isMe = msg.userId === myId;
 
           return (
-            <div key={msg.id} className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}>
+            <div
+              key={msg.id}
+              className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                startReply(msg);
+              }}
+              onTouchStart={() => onTouchStartReply(msg)}
+              onTouchEnd={onTouchEndReply}
+              onTouchCancel={onTouchEndReply}
+            >
               <div className={`flex items-end gap-2 max-w-[85%] ${isMe ? "flex-row-reverse" : ""}`}>
                 {!isMe && (
                   <button onClick={() => setSelectedUser(msg)} className="shrink-0 flex flex-col items-center">
@@ -341,7 +411,6 @@ const GeneralChat = () => {
                       }}
                     />
 
-                    {/* ✅ Status abaixo do avatar */}
                     <span
                       className={[
                         "mt-1 text-[11px] font-bold tracking-wide",
@@ -369,8 +438,31 @@ const GeneralChat = () => {
                         isMe ? "bg-emerald-600 rounded-tr-md" : "bg-[rgb(99,99,147)] rounded-tl-md",
                       ].join(" ")}
                     >
+                      {/* ✅ Reply preview dentro da bolha */}
+                      {msg.replyPreview && (
+                        <div className="mb-2 rounded-xl bg-black/15 px-3 py-2 border-l-4 border-white/40">
+                          <p className="text-[12px] font-extrabold text-white/95">
+                            Respondendo a {msg.replyPreview.senderName}
+                          </p>
+                          <p className="text-[12px] text-white/85 line-clamp-2">{msg.replyPreview.snippet}</p>
+                        </div>
+                      )}
+
                       <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-                      <p className="mt-1 text-[11px] text-white/70 text-right">{formatTime(msg.timestamp)}</p>
+
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => startReply(msg)}
+                          className="text-[12px] font-bold text-white/90 hover:text-white flex items-center gap-2"
+                          aria-label="Responder esta mensagem"
+                        >
+                          <CornerUpLeft className="h-4 w-4" />
+                          Responder
+                        </button>
+
+                        <p className="text-[11px] text-white/70 text-right">{formatTime(msg.timestamp)}</p>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -390,7 +482,7 @@ const GeneralChat = () => {
               scrollToBottom("smooth");
             }}
             className="fixed z-50 left-1/2 -translate-x-1/2"
-            style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10 }}
+            style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10 + (replyingTo ? REPLY_BAR_PX : 0) }}
             aria-label="Ir para a mensagem mais recente"
           >
             <div className="rounded-full shadow-lg border bg-background px-3 py-2 flex items-center gap-2">
@@ -401,6 +493,42 @@ const GeneralChat = () => {
         )}
       </div>
 
+      {/* ✅ Reply bar acima do input (layout aprimorado) */}
+      {replyingTo && (
+        <div
+          className="fixed left-0 right-0 z-50"
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: REPLY_BAR_PX }}
+        >
+          <div className="h-full px-4 pb-2 flex items-end">
+            <div className="max-w-2xl mx-auto w-full">
+              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg">
+                <div className="px-4 py-3 flex items-center gap-3">
+                  <div className="shrink-0 rounded-xl bg-muted p-2">
+                    <CornerUpLeft className="h-5 w-5 text-muted-foreground" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-extrabold truncate">Respondendo a {replyingTo.userName}</p>
+                    <p className="text-xs text-muted-foreground truncate">{replyingTo.text}</p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-10 w-10 p-0 rounded-full"
+                    onClick={() => setReplyingTo(null)}
+                    aria-label="Cancelar resposta"
+                    title="Cancelar"
+                  >
+                    X
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ✅ INPUT FIXO */}
       <div
         className="fixed left-0 right-0 z-50 border-t border-border bg-card"
@@ -409,6 +537,7 @@ const GeneralChat = () => {
         <div className="h-full px-4 py-2 flex items-center">
           <div className="flex gap-3 max-w-2xl mx-auto w-full">
             <Input
+              ref={inputRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && sendMessage()}

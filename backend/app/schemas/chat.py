@@ -1,9 +1,17 @@
 # PATH: app/schemas/chat.py
+
 from pydantic import BaseModel, Field
+
+
+class ReplyPreview(BaseModel):
+    id: int
+    sender_nome: str
+    content_snippet: str
 
 
 class PublicMessageCreateRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=2000)
+    reply_to_message_id: int | None = Field(default=None, ge=1)
 
 
 class PublicMessageResponse(BaseModel):
@@ -14,6 +22,10 @@ class PublicMessageResponse(BaseModel):
     sender_foto_url: str | None = None  # ✅ NOVO
     content: str
     created_at: str
+
+    # ✅ NOVO: reply
+    reply_to_message_id: int | None = None
+    reply_preview: ReplyPreview | None = None
 
 
 class PublicMessagesListResponse(BaseModel):

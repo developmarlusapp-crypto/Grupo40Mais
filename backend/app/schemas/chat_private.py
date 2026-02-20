@@ -50,8 +50,15 @@ class PrivateConversationsListResponse(BaseModel):
 
 
 # ---------- Messages ----------
+class ReplyPreview(BaseModel):
+    id: int
+    sender_nome: str
+    content_snippet: str
+
+
 class PrivateMessageCreateRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=2000)
+    reply_to_message_id: int | None = Field(default=None, ge=1)
 
 
 class PrivateMessageResponse(BaseModel):
@@ -67,6 +74,10 @@ class PrivateMessageResponse(BaseModel):
 
     content: str
     created_at: str
+
+    # ✅ NOVO: reply
+    reply_to_message_id: int | None = None
+    reply_preview: ReplyPreview | None = None
 
 
 class PrivateMessagesListResponse(BaseModel):
