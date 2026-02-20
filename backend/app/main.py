@@ -27,6 +27,10 @@ from app.routes.admin_reports import router as admin_reports_router
 from app.routes.admin_subscriptions import router as admin_subscriptions_router
 from app.routes.admin_settings import router as admin_settings_router
 
+# ADS
+from app.routes import admin_ads
+from app.routes import public_ads
+
 app = FastAPI(title="Grupo 40+ API", version="0.1.0")
 
 # ✅ garante que a pasta existe (local Windows e docker)
@@ -65,6 +69,9 @@ app.include_router(admin_reports_router)
 app.include_router(admin_subscriptions_router)
 app.include_router(admin_settings_router)
 
+# Ads
+app.include_router(admin_ads.router)
+app.include_router(public_ads.router)
 
 @app.get("/health")
 def health():

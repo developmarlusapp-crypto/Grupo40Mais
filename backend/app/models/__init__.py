@@ -14,6 +14,11 @@ from app.models.setting import Setting
 from app.models.subscription_plan import SubscriptionPlan
 from app.models.subscription import Subscription
 
+# ADS
+from app.models.ad_script import AdScript
+from app.models.ad_placement import AdPlacement
+from app.models.ad_script_placement import AdScriptPlacement
+
 __all__ = [
     "User",
     "Conversation",
@@ -25,4 +30,8 @@ __all__ = [
     "Setting",
     "SubscriptionPlan",
     "Subscription",
+    # ADS
+    "AdScript",
+    "AdPlacement",
+    "AdScriptPlacement",
 ]
