@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
 import { getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
+import AdSlot from "@/components/AdSlot";
 
 const Safety = () => {
   const navigate = useNavigate();
@@ -58,13 +59,12 @@ const Safety = () => {
   }, [blockedIds]);
 
   return (
-    // ✅ padding-bottom para não ficar atrás do menu inferior fixo
     <div className="px-4 py-6 pb-28 max-w-md mx-auto">
       <button onClick={() => navigate("/app")} className="text-primary font-semibold mb-4 flex items-center gap-2">
         <ArrowLeft className="h-5 w-5" /> Voltar
       </button>
 
-      <div className="card-warm mb-6">
+      <div className="card-warm mb-4">
         <div className="flex items-start gap-4">
           <ShieldCheck className="h-10 w-10 text-success shrink-0 mt-1" />
           <div>
@@ -76,6 +76,9 @@ const Safety = () => {
           </div>
         </div>
       </div>
+
+      {/* ✅ Ads: SAFETY (Meio) */}
+      <AdSlot placement="APP_SAFETY_MID" />
 
       <Button onClick={() => setShowBlocked(!showBlocked)} variant="outline" className="btn-large w-full">
         {showBlocked ? "Ocultar bloqueios" : "Ver bloqueios"}
@@ -112,6 +115,9 @@ const Safety = () => {
           )}
         </div>
       )}
+
+      {/* ✅ Ads: SAFETY (Final) */}
+      <AdSlot placement="APP_SAFETY_BOTTOM" />
     </div>
   );
 };

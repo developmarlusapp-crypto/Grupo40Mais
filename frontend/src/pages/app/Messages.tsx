@@ -17,9 +17,10 @@ import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
+import AdSlot from "@/components/AdSlot";
 
 type PrivateConversationUI = {
-  id: string; // conversation_id
+  id: string;
   participantId: string;
   participantName: string;
   participantPhoto: string;
@@ -45,7 +46,6 @@ const Messages = () => {
   const [receivedInvites, setReceivedInvites] = useState<PrivateInvite[]>([]);
   const [convos, setConvos] = useState<PrivateConversationItem[]>([]);
 
-  // ✅ ping do logado
   usePresencePing(60_000);
 
   const reload = async () => {
@@ -124,7 +124,6 @@ const Messages = () => {
     });
   }, [convos]);
 
-  // ✅ presence só de quem aparece na tela (invites + convos)
   const visibleIds = useMemo(() => {
     const s = new Set<number>();
     for (const inv of pendingInvites) s.add(Number(inv.fromUserId));
@@ -162,8 +161,11 @@ const Messages = () => {
   };
 
   return (
-    <div className="px-4 py-6 max-w-md mx-auto">
-      <h2 className="text-xl font-extrabold mb-4">Mensagens</h2>
+    <div className="px-4 py-6 max-w-md mx-auto pb-28">
+      <h2 className="text-xl font-extrabold mb-2">Mensagens</h2>
+
+      {/* ✅ Ads: MESSAGES (Topo) */}
+      <AdSlot placement="APP_MESSAGES_TOP" />
 
       {pendingInvites.length > 0 && (
         <div className="mb-6">
@@ -221,6 +223,9 @@ const Messages = () => {
         </div>
       )}
 
+      {/* ✅ Ads: MESSAGES (Meio) */}
+      <AdSlot placement="APP_MESSAGES_MID" />
+
       {activeConvos.length > 0 ? (
         <div className="flex flex-col gap-3">
           {activeConvos.map((c) => (
@@ -277,6 +282,9 @@ const Messages = () => {
           <p className="text-muted-foreground text-lg">Você ainda não tem conversas privadas.</p>
         </div>
       ) : null}
+
+      {/* ✅ Ads: MESSAGES (Final) */}
+      <AdSlot placement="APP_MESSAGES_BOTTOM" />
     </div>
   );
 };

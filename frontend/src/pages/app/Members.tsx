@@ -20,6 +20,7 @@ import {
     Calendar,
     X,
 } from "lucide-react";
+import AdSlot from "@/components/AdSlot";
 
 type GenderFilter = "MASCULINO" | "FEMININO";
 
@@ -31,20 +32,16 @@ export default function Members() {
     const [offset, setOffset] = useState(0);
     const limit = 24;
 
-    // ✅ ping do logado
     usePresencePing(60_000);
 
-    // ✅ Para ocultar imediatamente após clicar (UX)
     const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
 
-    // ✅ Modal simples para foto grande
     const [photoModal, setPhotoModal] = useState<{ open: boolean; url: string; name: string }>(() => ({
         open: false,
         url: "",
         name: "",
     }));
 
-    // ✅ Buscar convites
     const { data: invitesData, isFetching: isFetchingInvites } = useQuery({
         queryKey: ["invites"],
         queryFn: () => listInvites(),
@@ -87,7 +84,6 @@ export default function Members() {
     const canPrev = offset > 0 && !isFetching;
     const canNext = hasMore && !isFetching;
 
-    // ✅ presence só dos cards visíveis
     const visibleIds = useMemo(() => items.map((u) => u.id), [items]);
     const { isOnline } = usePresence(visibleIds, 90_000);
 
@@ -155,7 +151,6 @@ export default function Members() {
     return (
         <div className="px-4 py-6 pb-28">
             <div className="max-w-5xl mx-auto space-y-5">
-                {/* Header */}
                 <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                         <Users2 className="h-6 w-6" />
@@ -229,7 +224,9 @@ export default function Members() {
                     </div>
                 </div>
 
-                {/* Body */}
+                {/* ✅ Ads: MEMBERS (Topo) */}
+                <AdSlot placement="APP_MEMBERS_TOP" />
+
                 {isLoading ? (
                     <div className="text-sm text-muted-foreground">Carregando membros...</div>
                 ) : items.length === 0 ? (
@@ -281,7 +278,6 @@ export default function Members() {
                                     </div>
                                 </div>
 
-                                {/* CTA */}
                                 <div className="mt-4">
                                     <Button onClick={() => onInvite(u.id)} className="w-full" title="Enviar convite para conversa privada">
                                         <UserPlus className="h-4 w-4 mr-2" />
@@ -293,7 +289,9 @@ export default function Members() {
                     </div>
                 )}
 
-                {/* Footer / Paginação */}
+                {/* ✅ Ads: MEMBERS (Meio / antes da paginação) */}
+                <AdSlot placement="APP_MEMBERS_MID" />
+
                 <div className="pt-2">
                     <div className="hidden sm:flex items-center justify-between">
                         <Button variant="outline" disabled={!canPrev} onClick={() => setOffset((v) => Math.max(0, v - limit))}>
@@ -340,7 +338,6 @@ export default function Members() {
                 </div>
             </div>
 
-            {/* Modal foto grande */}
             {photoModal.open && (
                 <div
                     className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"

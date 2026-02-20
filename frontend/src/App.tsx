@@ -27,6 +27,7 @@ import AdminUserDetail from "./pages/admin/AdminUserDetail";
 import Subscriptions from "./pages/admin/Subscriptions";
 import Reports from "./pages/admin/Reports";
 import NotFound from "./pages/NotFound";
+import Ads from "@/pages/admin/Ads";
 
 const queryClient = new QueryClient();
 
@@ -61,6 +62,7 @@ const App = () => (
               <Route path="users/:userId" element={<AdminUserDetail />} />
               <Route path="subscriptions" element={<Subscriptions />} />
               <Route path="reports" element={<Reports />} />
+              <Route path="ads" element={<Ads />} />
             </Route>
 
             <Route path="*" element={<NotFound />} />

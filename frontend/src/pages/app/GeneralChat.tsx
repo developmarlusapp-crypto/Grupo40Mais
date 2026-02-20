@@ -17,6 +17,7 @@ import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
+import AdSlot from "@/components/AdSlot";
 
 type ReplyPreviewUI = {
   id: string;
@@ -368,6 +369,11 @@ const GeneralChat = () => {
       {/* ✅ TOPO FIXO */}
       <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background px-4 pt-3 pb-2">
         <SafetyBanner />
+
+        {/* ✅ Ads: Chat Geral (Topo) */}
+        <div className="max-w-2xl mx-auto">
+          <AdSlot placement="APP_PUBLIC_CHAT_TOP" className="my-3" />
+        </div>
       </div>
 
       {/* ✅ MIOLO */}

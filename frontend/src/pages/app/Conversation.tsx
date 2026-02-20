@@ -21,6 +21,7 @@ import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
+import AdSlot from "@/components/AdSlot";
 
 type ReplyPreviewUI = {
   id: string;
@@ -508,7 +509,9 @@ const Conversation = () => {
             title={otherIsBlocked ? "Desbloquear" : "Bloquear"}
           >
             {otherIsBlocked ? <ShieldCheck className="h-5 w-5" /> : <ShieldOff className="h-5 w-5" />}
-            <span className="text-sm font-semibold">{otherIsBlocked ? "Desbloquear" : "Bloquear"}</span>
+            <span className="text-sm font-semibold hidden sm:inline">
+              {otherIsBlocked ? "Desbloquear" : "Bloquear"}
+            </span>
           </button>
 
           <button
@@ -517,12 +520,17 @@ const Conversation = () => {
             title="Denunciar"
           >
             <Flag className="h-5 w-5" />
-            <span className="text-sm font-semibold">Denunciar</span>
+            <span className="text-sm font-semibold hidden sm:inline">Denunciar</span>
           </button>
         </div>
 
         <div className="px-4 pt-3 pb-3">
           <SafetyBanner compact />
+
+          {/* ✅ Ads: Chat Privado (Topo) */}
+          <div className="max-w-2xl mx-auto">
+            <AdSlot placement="APP_PRIVATE_CHAT_TOP" className="my-3" />
+          </div>
         </div>
       </div>
 

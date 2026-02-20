@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
 import { resolvePhotoUrl } from "@/lib/media";
+import AdSlot from "@/components/AdSlot";
 
 const Profile = () => {
   const navigate = useNavigate();
@@ -117,11 +118,13 @@ const Profile = () => {
   };
 
   return (
-    // ✅ padding-bottom para não ficar atrás do menu inferior fixo
     <div className="px-4 py-6 pb-28 max-w-md mx-auto">
       <button onClick={() => navigate("/app")} className="text-primary font-semibold mb-4 flex items-center gap-2">
         <ArrowLeft className="h-5 w-5" /> Voltar
       </button>
+
+      {/* ✅ Ads: PROFILE (Topo) */}
+      <AdSlot placement="APP_PROFILE_TOP" />
 
       <div className="flex flex-col items-center gap-4 mb-8">
         <img
@@ -149,12 +152,7 @@ const Profile = () => {
         <div className="card-warm flex gap-4">
           <div className="flex-1">
             <Label className="text-base font-semibold">Idade</Label>
-            <Input
-              className="mt-1 min-h-[48px] text-base"
-              type="number"
-              value={age}
-              onChange={(e) => setAge(e.target.value)}
-            />
+            <Input className="mt-1 min-h-[48px] text-base" type="number" value={age} onChange={(e) => setAge(e.target.value)} />
           </div>
           <div className="flex-1">
             <Label className="text-base font-semibold">Gênero</Label>
@@ -188,6 +186,9 @@ const Profile = () => {
           {savingAll ? "Salvando..." : "Salvar alterações"}
         </Button>
 
+        {/* ✅ Ads: PROFILE (Meio) */}
+        <AdSlot placement="APP_PROFILE_MID" />
+
         <div className="card-warm flex items-center justify-between">
           <div>
             <p className="font-bold">Conta {active ? "Ativa" : "Pausada"}</p>
@@ -206,6 +207,9 @@ const Profile = () => {
         >
           Sair
         </Button>
+
+        {/* ✅ Ads: PROFILE (Final) */}
+        <AdSlot placement="APP_PROFILE_BOTTOM" />
       </div>
     </div>
   );
