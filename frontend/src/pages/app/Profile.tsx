@@ -110,7 +110,7 @@ const Profile = () => {
     }
   };
 
-  const handleToggleActive = async (val: boolean) => {
+  const handleToggleActive = async (val: boolean, redirectOnActivate = false) => {
     setActive(val);
 
     try {
@@ -118,7 +118,7 @@ const Profile = () => {
       const ok = await updateUser({ active: val });
 
       toast({
-        title: ok ? (val ? "Conta ativada" : "Conta desativada") : "Erro ao salvar",
+        title: ok ? (val ? "Conta ativada ✅" : "Conta desativada") : "Erro ao salvar",
         variant: ok ? "default" : "destructive",
       });
 
@@ -127,15 +127,16 @@ const Profile = () => {
         return;
       }
 
-      // ✅ AJUSTE: se desativou, desloga e manda pro login
-      if (val === false) {
-        logout();
-        navigate("/login");
+      // ✅ se ativou, pode voltar pro app
+      if (val && redirectOnActivate) {
+        navigate("/app", { replace: true });
       }
     } finally {
       setSavingActive(false);
     }
   };
+
+  const isInactive = active === false;
 
   return (
     <div className="px-4 py-6 pb-28 max-w-md mx-auto">
@@ -143,6 +144,40 @@ const Profile = () => {
         <ArrowLeft className="h-5 w-5" /> Voltar
       </button>
 
+      {/* ✅ Aviso quando conta está inativa */}
+      {isInactive && (
+        <div className="card-warm p-4 border border-destructive/30 bg-destructive/5 mb-6">
+          <p className="font-extrabold text-base">Sua conta está desativada</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Para acessar chat, membros e todas as funcionalidades do Grupo 40+, você precisa ativar sua conta novamente.
+          </p>
+
+          <div className="mt-4 flex gap-2">
+            <Button
+              className="flex-1"
+              disabled={savingActive}
+              onClick={() => handleToggleActive(true, true)}
+              title="Ativar conta e voltar para o app"
+            >
+              {savingActive ? "Ativando..." : "Ativar agora"}
+            </Button>
+
+            <Button
+              variant="outline"
+              disabled={savingActive}
+              onClick={() => {
+                logout();
+                navigate("/", { replace: true });
+              }}
+              title="Sair"
+            >
+              Sair
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ✅ Ads: PROFILE (Topo) */}
       <AdSlot placement="APP_PROFILE_TOP" />
 
       <div className="flex flex-col items-center gap-4 mb-8">
@@ -216,14 +251,15 @@ const Profile = () => {
           {savingAll ? "Salvando..." : "Salvar alterações"}
         </Button>
 
+        {/* ✅ Ads: PROFILE (Meio) */}
         <AdSlot placement="APP_PROFILE_MID" />
 
         <div className="card-warm flex items-center justify-between">
           <div>
-            <p className="font-bold">Conta {active ? "Ativa" : "Inativa"}</p>
-            <p className="text-sm text-muted-foreground">{active ? "Visível para outros" : "Invisível"}</p>
+            <p className="font-bold">Conta {active ? "Ativa" : "Desativada"}</p>
+            <p className="text-sm text-muted-foreground">{active ? "Visível para outros" : "Você não aparece para outros"}</p>
           </div>
-          <Switch checked={active} onCheckedChange={handleToggleActive} disabled={savingActive} />
+          <Switch checked={active} onCheckedChange={(v) => handleToggleActive(v, true)} disabled={savingActive} />
         </div>
 
         <Button
@@ -231,12 +267,13 @@ const Profile = () => {
           className="btn-large w-full"
           onClick={() => {
             logout();
-            navigate("/");
+            navigate("/", { replace: true });
           }}
         >
           Sair
         </Button>
 
+        {/* ✅ Ads: PROFILE (Final) */}
         <AdSlot placement="APP_PROFILE_BOTTOM" />
       </div>
     </div>

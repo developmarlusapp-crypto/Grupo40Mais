@@ -5,16 +5,12 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-
-import RequireEmailModal from "@/components/RequireEmailModal";
-
+import { AuthProvider } from "@/contexts/AuthContext";
 import Index from "./pages/Index";
 import Register from "./pages/Register";
 import Login from "./pages/Login";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
-
 import AppLayout from "./components/AppLayout";
 import Home from "./pages/app/Home";
 import GeneralChat from "./pages/app/GeneralChat";
@@ -23,7 +19,6 @@ import Conversation from "./pages/app/Conversation";
 import Safety from "./pages/app/Safety";
 import Profile from "./pages/app/Profile";
 import Members from "./pages/app/Members"; // ✅ NOVO
-
 import AdminLogin from "./pages/admin/AdminLogin";
 import AdminLayout from "./components/AdminLayout";
 import Dashboard from "./pages/admin/Dashboard";
@@ -34,24 +29,10 @@ import Reports from "./pages/admin/Reports";
 import NotFound from "./pages/NotFound";
 import Ads from "@/pages/admin/Ads";
 
+// ✅ NOVO
+import RequireActive from "@/components/RequireActive";
+
 const queryClient = new QueryClient();
-
-// ✅ Wrapper só para a área /app (não interfere em /login, /register, /admin)
-const AppGate = () => {
-  const { user } = useAuth();
-
-  // força email para usuários antigos (email vazio / null / inválido)
-  const needsEmail =
-    !!user &&
-    (!user.email || !user.email.includes("@") || !user.email.includes("."));
-
-  return (
-    <>
-      <RequireEmailModal open={needsEmail} />
-      <AppLayout />
-    </>
-  );
-};
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -67,14 +48,16 @@ const App = () => (
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
 
-            {/* ✅ troca AppLayout por AppGate (AppLayout continua intacto) */}
-            <Route path="/app" element={<AppGate />}>
-              <Route index element={<Home />} />
-              <Route path="chat-geral" element={<GeneralChat />} />
-              <Route path="members" element={<Members />} /> {/* ✅ NOVO */}
-              <Route path="messages" element={<Messages />} />
-              <Route path="messages/:conversationId" element={<Conversation />} />
-              <Route path="safety" element={<Safety />} />
+            <Route path="/app" element={<AppLayout />}>
+              {/* ✅ tudo que é "app de verdade" exige conta ativa */}
+              <Route index element={<RequireActive><Home /></RequireActive>} />
+              <Route path="chat-geral" element={<RequireActive><GeneralChat /></RequireActive>} />
+              <Route path="members" element={<RequireActive><Members /></RequireActive>} />
+              <Route path="messages" element={<RequireActive><Messages /></RequireActive>} />
+              <Route path="messages/:conversationId" element={<RequireActive><Conversation /></RequireActive>} />
+              <Route path="safety" element={<RequireActive><Safety /></RequireActive>} />
+
+              {/* ✅ Profile fica LIVRE para reativar a conta */}
               <Route path="profile" element={<Profile />} />
             </Route>
 
