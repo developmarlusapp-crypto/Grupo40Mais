@@ -5,12 +5,16 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { AuthProvider } from "@/contexts/AuthContext";
+import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+
+import RequireEmailModal from "@/components/RequireEmailModal";
+
 import Index from "./pages/Index";
 import Register from "./pages/Register";
 import Login from "./pages/Login";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
+
 import AppLayout from "./components/AppLayout";
 import Home from "./pages/app/Home";
 import GeneralChat from "./pages/app/GeneralChat";
@@ -19,6 +23,7 @@ import Conversation from "./pages/app/Conversation";
 import Safety from "./pages/app/Safety";
 import Profile from "./pages/app/Profile";
 import Members from "./pages/app/Members"; // ✅ NOVO
+
 import AdminLogin from "./pages/admin/AdminLogin";
 import AdminLayout from "./components/AdminLayout";
 import Dashboard from "./pages/admin/Dashboard";
@@ -30,6 +35,23 @@ import NotFound from "./pages/NotFound";
 import Ads from "@/pages/admin/Ads";
 
 const queryClient = new QueryClient();
+
+// ✅ Wrapper só para a área /app (não interfere em /login, /register, /admin)
+const AppGate = () => {
+  const { user } = useAuth();
+
+  // força email para usuários antigos (email vazio / null / inválido)
+  const needsEmail =
+    !!user &&
+    (!user.email || !user.email.includes("@") || !user.email.includes("."));
+
+  return (
+    <>
+      <RequireEmailModal open={needsEmail} />
+      <AppLayout />
+    </>
+  );
+};
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -45,7 +67,8 @@ const App = () => (
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
 
-            <Route path="/app" element={<AppLayout />}>
+            {/* ✅ troca AppLayout por AppGate (AppLayout continua intacto) */}
+            <Route path="/app" element={<AppGate />}>
               <Route index element={<Home />} />
               <Route path="chat-geral" element={<GeneralChat />} />
               <Route path="members" element={<Members />} /> {/* ✅ NOVO */}

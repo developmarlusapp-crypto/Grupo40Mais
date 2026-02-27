@@ -1,14 +1,19 @@
 # PATH: app/schemas/user.py
 
-from pydantic import BaseModel
 from datetime import datetime
 from typing import Literal
+
+from pydantic import BaseModel
 
 
 class UserMeResponse(BaseModel):
     id: int
     nome: str
     telefone: str
+
+    # ✅ NOVO
+    email: str | None = None
+
     idade: int
     genero: str
     cidade: str

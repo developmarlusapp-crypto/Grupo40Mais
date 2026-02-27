@@ -3,13 +3,13 @@ import { apiFetch } from "@/lib/api";
 
 export type MeUpdatePayload = {
     nome?: string;
-    telefone?: string; // pode vir formatado; backend normaliza
+    telefone?: string;
+    email?: string; // ✅ NOVO
     idade?: number;
     genero?: "MASCULINO" | "FEMININO";
-
     cidade?: string;
-    conta_ativa?: number; // 0/1
-    foto_base64?: string; // dataURL
+    conta_ativa?: number;
+    foto_base64?: string;
 };
 
 export type MeUpdateResponse = {
@@ -17,6 +17,8 @@ export type MeUpdateResponse = {
 
     nome?: string | null;
     telefone?: string | null;
+    email?: string | null; // ✅ NOVO
+
     idade?: number | null;
     genero?: string | null;
 

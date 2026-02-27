@@ -36,6 +36,14 @@ class AdminUserUpdateRequest(BaseModel):
     role: str | None = Field(default=None, description="USER | ADMIN")
 
 
+# ✅ NOVO – stats básicos
+class AdminUsersStatsResponse(BaseModel):
+    total: int
+    ativos: int
+    pausados: int
+    deletados: int
+
+
 # -------------------------
 # Reports
 # -------------------------

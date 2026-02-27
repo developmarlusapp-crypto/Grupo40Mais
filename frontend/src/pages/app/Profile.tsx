@@ -18,6 +18,10 @@ const Profile = () => {
   const { toast } = useToast();
 
   const [name, setName] = useState(user?.name || "");
+
+  // ✅ NOVO
+  const [email, setEmail] = useState(user?.email || "");
+
   const [age, setAge] = useState(String(user?.age ?? ""));
   const [gender, setGender] = useState<"Masculino" | "Feminino">(user?.gender ?? "Masculino");
   const [city, setCity] = useState(user?.city || "");
@@ -67,12 +71,23 @@ const Profile = () => {
   const handleSaveAll = async () => {
     const trimmedName = (name || "").trim();
     const trimmedCity = (city || "").trim();
+
+    // ✅ NOVO
+    const trimmedEmail = (email || "").trim().toLowerCase();
+
     const nAge = Number(age);
 
     if (trimmedName.length < 2) {
       toast({ title: "Nome inválido", variant: "destructive" });
       return;
     }
+
+    // ✅ NOVO – validação simples
+    if (!trimmedEmail || !trimmedEmail.includes("@") || !trimmedEmail.includes(".")) {
+      toast({ title: "E-mail inválido", variant: "destructive" });
+      return;
+    }
+
     if (!Number.isFinite(nAge) || nAge < 18 || nAge > 120) {
       toast({ title: "Idade inválida", variant: "destructive" });
       return;
@@ -86,6 +101,7 @@ const Profile = () => {
       setSavingAll(true);
       const ok = await updateUser({
         name: trimmedName,
+        email: trimmedEmail, // ✅ NOVO
         age: nAge,
         gender,
         city: trimmedCity,
@@ -175,6 +191,18 @@ const Profile = () => {
         <div>
           <Label className="text-base font-semibold">Telefone</Label>
           <Input className="mt-1 min-h-[48px] text-base" value={user.phone} disabled />
+        </div>
+
+        {/* ✅ NOVO: E-mail */}
+        <div>
+          <Label className="text-base font-semibold">E-mail</Label>
+          <Input
+            className="mt-1 min-h-[48px] text-base"
+            type="email"
+            placeholder="seuemail@exemplo.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
 
         <div>

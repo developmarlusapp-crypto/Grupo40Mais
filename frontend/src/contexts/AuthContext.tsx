@@ -16,6 +16,7 @@ export interface User {
   active: boolean;
   createdAt: string;
   role?: "USER" | "ADMIN";
+  email?: string; // ✅ opcional no front
 }
 
 interface AuthContextType {
@@ -24,6 +25,7 @@ interface AuthContextType {
   logout: () => void;
   register: (data: {
     name: string;
+    email: string; // ✅ NOVO
     phone: string;
     password: string;
     age: number;
@@ -74,6 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         active: me.conta_ativa === 1,
         createdAt: me.created_at || "",
         role: me.role,
+        email: me.email, // ✅ se o backend passar
       };
 
       persistUser(mapped);
@@ -127,6 +130,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (typeof data.age === "number") payload.idade = data.age;
         if (typeof data.gender === "string") payload.genero = mapGeneroToApi(data.gender as any);
 
+        // ✅ email (se quiser atualizar via perfil)
+        if (typeof data.email === "string") payload.email = data.email;
+
         // ✅ já existiam
         if (typeof data.city === "string") payload.cidade = data.city;
         if (typeof data.active === "boolean") payload.conta_ativa = data.active ? 1 : 0;
@@ -154,13 +160,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const updated: User = {
             ...prev,
 
-            name: typeof res.nome === "string" ? res.nome : (typeof data.name === "string" ? data.name : prev.name),
-            phone: typeof res.telefone === "string" ? res.telefone : (typeof data.phone === "string" ? data.phone : prev.phone),
-            age: typeof res.idade === "number" ? res.idade : (typeof data.age === "number" ? data.age : prev.age),
-            gender: typeof res.genero === "string" ? mapGeneroFromApi(res.genero) : (typeof data.gender === "string" ? data.gender : prev.gender),
+            name: typeof res.nome === "string" ? res.nome : typeof data.name === "string" ? data.name : prev.name,
+            phone:
+              typeof res.telefone === "string"
+                ? res.telefone
+                : typeof data.phone === "string"
+                  ? data.phone
+                  : prev.phone,
+            age: typeof res.idade === "number" ? res.idade : typeof data.age === "number" ? data.age : prev.age,
+            gender:
+              typeof res.genero === "string"
+                ? mapGeneroFromApi(res.genero)
+                : typeof data.gender === "string"
+                  ? data.gender
+                  : prev.gender,
 
-            city: typeof res.cidade === "string" ? res.cidade : (typeof data.city === "string" ? data.city : prev.city),
-            active: typeof res.conta_ativa === "number" ? res.conta_ativa === 1 : (typeof data.active === "boolean" ? data.active : prev.active),
+            // ✅ email
+            email: typeof res.email === "string" ? res.email : typeof data.email === "string" ? data.email : prev.email,
+
+            city: typeof res.cidade === "string" ? res.cidade : typeof data.city === "string" ? data.city : prev.city,
+            active:
+              typeof res.conta_ativa === "number"
+                ? res.conta_ativa === 1
+                : typeof data.active === "boolean"
+                  ? data.active
+                  : prev.active,
 
             photo: res.foto_url || prev.photo,
           };
@@ -180,6 +204,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const register = useCallback(
     async (data: {
       name: string;
+      email: string; // ✅ NOVO
       phone: string;
       password: string;
       age: number;
@@ -191,6 +216,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const tok = await registerApi({
           nome: data.name,
           telefone: data.phone,
+          email: data.email, // ✅ NOVO (aqui estava o problema do 422)
           senha: data.password,
           idade: data.age,
           genero: mapGeneroToApi(data.gender),

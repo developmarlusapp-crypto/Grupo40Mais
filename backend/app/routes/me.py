@@ -85,6 +85,25 @@ def update_profile(
     if payload.nome is not None:
         user.nome = payload.nome.strip()
 
+    # ✅ Email (NOVO)
+    if getattr(payload, "email", None) is not None:
+        new_email = (payload.email or "").strip().lower()
+
+        # validação simples (sem regex agressivo)
+        if "@" not in new_email or "." not in new_email:
+            raise HTTPException(status_code=400, detail="E-mail inválido")
+
+        if getattr(user, "email", None) != new_email:
+            exists = (
+                db.query(User)
+                .filter(User.email == new_email, User.deleted_at.is_(None), User.id != user.id)
+                .first()
+            )
+            if exists:
+                raise HTTPException(status_code=409, detail="E-mail já cadastrado")
+
+            user.email = new_email
+
     # ✅ Idade
     if payload.idade is not None:
         user.idade = int(payload.idade)
@@ -135,6 +154,7 @@ def update_profile(
         ok=True,
         nome=user.nome,
         telefone=user.telefone,
+        email=getattr(user, "email", None),  # ✅ NOVO
         idade=user.idade,
         genero=user.genero,
         foto_url=user.foto_url,

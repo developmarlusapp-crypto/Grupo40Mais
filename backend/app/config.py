@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
 
+
 class Settings(BaseSettings):
     ENV: str = "local"
 
@@ -22,6 +23,13 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "*"
 
+    # ✅ webhook do n8n para "novo cadastro"
+    # Ex: https://n8n.seudominio/webhook/xxxx
+    N8N_WEBHOOK_USER_CREATED: str | None = None
+
+    # ✅ retenção para limpeza da outbox (em dias)
+    OUTBOX_RETENTION_DAYS: int = 30
+
     @property
     def DATABASE_URL(self) -> str:
         return (
@@ -38,5 +46,6 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         extra = "ignore"
+
 
 settings = Settings()

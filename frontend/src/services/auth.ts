@@ -6,6 +6,7 @@ export type TokenResponse = { access_token: string; token_type: string };
 export type RegisterPayload = {
     nome: string;
     telefone: string;
+    email: string; // ✅ NOVO
     senha: string;
     idade: number;
     genero: "MASCULINO" | "FEMININO";
@@ -25,13 +26,18 @@ export type UserMeResponse = {
     conta_ativa: number;
     role: "USER" | "ADMIN";
     created_at?: string | null;
+
+    // ✅ NOVO (backend já pode devolver)
+    email?: string | null;
 };
 
 export async function registerApi(payload: RegisterPayload) {
     const body = {
         ...payload,
+        email: (payload.email || "").trim().toLowerCase(), // ✅ NOVO
         telefone: normalizePhone(payload.telefone),
     };
+
     return apiFetch<TokenResponse>("/auth/register", {
         method: "POST",
         body: JSON.stringify(body),

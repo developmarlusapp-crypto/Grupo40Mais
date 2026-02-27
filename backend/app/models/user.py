@@ -1,3 +1,5 @@
+# PATH: app/models/user.py
+
 from datetime import datetime
 
 from sqlalchemy import String, Integer, DateTime, Enum, text
@@ -13,6 +15,10 @@ class User(Base):
 
     nome: Mapped[str] = mapped_column(String(120), nullable=False)
     telefone: Mapped[str] = mapped_column(String(20), nullable=False, unique=True, index=True)
+
+    # ✅ NOVO – email (nullable no banco para não quebrar usuários antigos)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True, index=True)
+
     senha_hash: Mapped[str] = mapped_column(String(255), nullable=False)
 
     idade: Mapped[int] = mapped_column(Integer, nullable=False)

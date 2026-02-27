@@ -13,7 +13,14 @@ const Register = () => {
   const { toast } = useToast();
   const { register } = useAuth();
 
-  const [form, setForm] = useState({ name: "", phone: "", age: "", gender: "", city: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "", // ✅ NOVO
+    phone: "",
+    age: "",
+    gender: "",
+    city: "",
+  });
   const [photo, setPhoto] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
@@ -38,14 +45,24 @@ const Register = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!form.name || !form.phone || !form.age || !form.gender || !form.city || !password) {
+    if (
+      !form.name ||
+      !form.email || // ✅ NOVO
+      !form.phone ||
+      !form.age ||
+      !form.gender ||
+      !form.city ||
+      !password
+    ) {
       toast({ title: "Preencha todos os campos", variant: "destructive" });
       return;
     }
+
     if (!acceptTerms || !acceptWhatsapp) {
       toast({ title: "Aceite os termos obrigatórios", variant: "destructive" });
       return;
     }
+
     if (!photo) {
       toast({ title: "Envie uma foto", variant: "destructive" });
       return;
@@ -53,6 +70,7 @@ const Register = () => {
 
     const ok = await register({
       name: form.name,
+      email: form.email, // ✅ NOVO
       phone: form.phone,
       password,
       age: Number(form.age),
@@ -72,35 +90,92 @@ const Register = () => {
   return (
     <div className="min-h-screen bg-background px-6 py-8">
       <div className="max-w-md mx-auto">
-        <button onClick={() => navigate("/")} className="text-primary font-semibold mb-6 block">← Voltar</button>
+        <button onClick={() => navigate("/")} className="text-primary font-semibold mb-6 block">
+          ← Voltar
+        </button>
         <h1 className="text-2xl font-extrabold mb-6">Criar minha conta</h1>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <div>
-            <Label htmlFor="name" className="text-base font-semibold">Nome</Label>
-            <Input id="name" className="mt-1 min-h-[48px] text-base" placeholder="Seu nome completo" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <Label htmlFor="name" className="text-base font-semibold">
+              Nome
+            </Label>
+            <Input
+              id="name"
+              className="mt-1 min-h-[48px] text-base"
+              placeholder="Seu nome completo"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+          </div>
+
+          {/* ✅ NOVO: E-mail */}
+          <div>
+            <Label htmlFor="email" className="text-base font-semibold">
+              E-mail
+            </Label>
+            <Input
+              id="email"
+              type="email"
+              className="mt-1 min-h-[48px] text-base"
+              placeholder="seuemail@exemplo.com"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+            />
           </div>
 
           <div>
-            <Label htmlFor="phone" className="text-base font-semibold">Telefone</Label>
-            <Input id="phone" className="mt-1 min-h-[48px] text-base" placeholder="(11) 99999-9999" value={form.phone} onChange={(e) => setForm({ ...form, phone: formatPhone(e.target.value) })} />
+            <Label htmlFor="phone" className="text-base font-semibold">
+              Telefone
+            </Label>
+            <Input
+              id="phone"
+              className="mt-1 min-h-[48px] text-base"
+              placeholder="(11) 99999-9999"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: formatPhone(e.target.value) })}
+            />
           </div>
 
           <div>
-            <Label htmlFor="password" className="text-base font-semibold">Senha</Label>
-            <Input id="password" type="password" className="mt-1 min-h-[48px] text-base" placeholder="Sua senha" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Label htmlFor="password" className="text-base font-semibold">
+              Senha
+            </Label>
+            <Input
+              id="password"
+              type="password"
+              className="mt-1 min-h-[48px] text-base"
+              placeholder="Sua senha"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </div>
 
           <div>
-            <Label htmlFor="age" className="text-base font-semibold">Idade</Label>
-            <Input id="age" type="number" className="mt-1 min-h-[48px] text-base" placeholder="Ex: 45" value={form.age} onChange={(e) => setForm({ ...form, age: e.target.value })} />
+            <Label htmlFor="age" className="text-base font-semibold">
+              Idade
+            </Label>
+            <Input
+              id="age"
+              type="number"
+              className="mt-1 min-h-[48px] text-base"
+              placeholder="Ex: 45"
+              value={form.age}
+              onChange={(e) => setForm({ ...form, age: e.target.value })}
+            />
           </div>
 
           <div>
             <Label className="text-base font-semibold">Gênero</Label>
             <div className="flex gap-3 mt-2">
               {["Masculino", "Feminino"].map((g) => (
-                <Button key={g} type="button" variant={form.gender === g ? "default" : "outline"} className="btn-large flex-1" onClick={() => setForm({ ...form, gender: g })}>
+                <Button
+                  key={g}
+                  type="button"
+                  variant={form.gender === g ? "default" : "outline"}
+                  className="btn-large flex-1"
+                  onClick={() => setForm({ ...form, gender: g })}
+                >
                   {g}
                 </Button>
               ))}
@@ -108,14 +183,28 @@ const Register = () => {
           </div>
 
           <div>
-            <Label htmlFor="city" className="text-base font-semibold">Cidade</Label>
-            <Input id="city" className="mt-1 min-h-[48px] text-base" placeholder="Sua cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            <Label htmlFor="city" className="text-base font-semibold">
+              Cidade
+            </Label>
+            <Input
+              id="city"
+              className="mt-1 min-h-[48px] text-base"
+              placeholder="Sua cidade"
+              value={form.city}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
+            />
           </div>
 
           <div>
             <Label className="text-base font-semibold">Foto</Label>
             <div className="mt-2 flex items-center gap-4">
-              {photo && <img src={photo} alt="Preview" className="w-20 h-20 rounded-full object-cover border-2 border-primary/30" />}
+              {photo && (
+                <img
+                  src={photo}
+                  alt="Preview"
+                  className="w-20 h-20 rounded-full object-cover border-2 border-primary/30"
+                />
+              )}
               <label className="cursor-pointer bg-muted text-foreground font-semibold py-3 px-5 rounded-xl text-base hover:bg-muted/80">
                 {photo ? "Trocar foto" : "Escolher foto"}
                 <input type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
@@ -126,15 +215,30 @@ const Register = () => {
           <div className="flex flex-col gap-3 mt-2">
             <label className="flex items-start gap-3 cursor-pointer">
               <Checkbox checked={acceptTerms} onCheckedChange={(v) => setAcceptTerms(!!v)} className="mt-1 h-6 w-6" />
-              <span className="text-base">Aceito os <button type="button" onClick={() => navigate("/terms")} className="text-primary underline">Termos</button> e a <button type="button" onClick={() => navigate("/privacy")} className="text-primary underline">Privacidade</button></span>
+              <span className="text-base">
+                Aceito os{" "}
+                <button type="button" onClick={() => navigate("/terms")} className="text-primary underline">
+                  Termos
+                </button>{" "}
+                e a{" "}
+                <button type="button" onClick={() => navigate("/privacy")} className="text-primary underline">
+                  Privacidade
+                </button>
+              </span>
             </label>
             <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox checked={acceptWhatsapp} onCheckedChange={(v) => setAcceptWhatsapp(!!v)} className="mt-1 h-6 w-6" />
+              <Checkbox
+                checked={acceptWhatsapp}
+                onCheckedChange={(v) => setAcceptWhatsapp(!!v)}
+                className="mt-1 h-6 w-6"
+              />
               <span className="text-base">Aceito receber mensagens no WhatsApp</span>
             </label>
           </div>
 
-          <Button type="submit" className="btn-large w-full mt-4 text-lg">Criar conta</Button>
+          <Button type="submit" className="btn-large w-full mt-4 text-lg">
+            Criar conta
+          </Button>
         </form>
       </div>
     </div>

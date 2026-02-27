@@ -6,7 +6,12 @@ from sqlalchemy import func
 
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.admin import AdminUsersListResponse, AdminUserListItem, AdminUserUpdateRequest
+from app.schemas.admin import (
+    AdminUsersListResponse,
+    AdminUserListItem,
+    AdminUserUpdateRequest,
+    AdminUsersStatsResponse,  # ✅ NOVO
+)
 from app.utils.deps import get_current_admin
 
 router = APIRouter(prefix="/admin/users", tags=["Admin - Users"])
@@ -42,6 +47,35 @@ def list_users(
         items=[AdminUserListItem.model_validate(u) for u in rows],
         total=int(total),
         has_more=bool(has_more),
+    )
+
+
+@router.get("/stats", response_model=AdminUsersStatsResponse)
+def users_stats(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
+    total = db.query(func.count(User.id)).scalar() or 0
+    deletados = db.query(func.count(User.id)).filter(User.deleted_at.is_not(None)).scalar() or 0
+
+    ativos = (
+        db.query(func.count(User.id))
+        .filter(User.deleted_at.is_(None), User.conta_ativa == 1)
+        .scalar()
+        or 0
+    )
+    pausados = (
+        db.query(func.count(User.id))
+        .filter(User.deleted_at.is_(None), User.conta_ativa == 0)
+        .scalar()
+        or 0
+    )
+
+    return AdminUsersStatsResponse(
+        total=int(total),
+        ativos=int(ativos),
+        pausados=int(pausados),
+        deletados=int(deletados),
     )
 
 

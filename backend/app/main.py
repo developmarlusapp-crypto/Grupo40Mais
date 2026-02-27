@@ -1,12 +1,14 @@
 # PATH: app/main.py
 
 from pathlib import Path
+from threading import Thread
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
+from app.services.outbox_dispatcher import run_dispatch_loop  # ✅ NOVO
 
 from app.routes.auth import router as auth_router
 from app.routes.chat_public import router as chat_public_router
@@ -18,7 +20,7 @@ from app.routes.me import router as me_router
 # ✅ USERS (NOVO ROUTER)
 from app.routes.users import router as users_router
 
-# ROta online
+# Rota online
 from app.routes.presence import router as presence_router
 
 # ✅ ADMIN
@@ -72,6 +74,14 @@ app.include_router(admin_settings_router)
 # Ads
 app.include_router(admin_ads.router)
 app.include_router(public_ads.router)
+
+
+# ✅ NOVO — Worker da Outbox (envia pro n8n sem travar /register)
+@app.on_event("startup")
+def _startup_outbox_worker():
+    t = Thread(target=run_dispatch_loop, kwargs={"poll_seconds": 5}, daemon=True)
+    t.start()
+
 
 @app.get("/health")
 def health():

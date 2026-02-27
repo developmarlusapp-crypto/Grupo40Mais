@@ -7,6 +7,8 @@ export type PlacementKey =
     | "APP_MEMBERS_TOP"
     | "APP_MESSAGES_TOP"
     | "APP_SAFETY_TOP"
+    | "APP_PROFILE_TOP"      // ✅ NOVO
+    | "APP_PROFILE_MID"      // ✅ NOVO
     | "APP_PROFILE_BOTTOM"
     | "APP_CHAT_GERAL_TOP"
     | "APP_CONVERSATION_TOP";
