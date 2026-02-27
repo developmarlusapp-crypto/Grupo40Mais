@@ -1,4 +1,5 @@
 // PATH: src/pages/admin/AdminUsers.tsx
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,6 @@ const AdminUsers = () => {
   const [loading, setLoading] = useState<boolean>(false);
 
   const offset = users.length;
-
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const loadMore = async (reset = false) => {
@@ -40,7 +40,6 @@ const AdminUsers = () => {
         setUsers(newItems);
       } else {
         setUsers((prev) => {
-          // evita duplicar caso o observer dispare 2x
           const existingIds = new Set(prev.map((x) => x.id));
           const merged = [...prev];
           for (const it of newItems) if (!existingIds.has(it.id)) merged.push(it);
@@ -59,12 +58,10 @@ const AdminUsers = () => {
   };
 
   useEffect(() => {
-    // primeira carga
     loadMore(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Infinite scroll com IntersectionObserver
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el) return;
@@ -72,9 +69,7 @@ const AdminUsers = () => {
     const obs = new IntersectionObserver(
       (entries) => {
         const first = entries[0];
-        if (first?.isIntersecting) {
-          loadMore(false);
-        }
+        if (first?.isIntersecting) loadMore(false);
       },
       { root: null, rootMargin: "300px", threshold: 0 }
     );
@@ -100,31 +95,38 @@ const AdminUsers = () => {
       </div>
 
       <div className="flex flex-col gap-3">
-        {users.map((u) => (
-          <div key={u.id} className="card-warm flex items-center gap-4">
-            <img src={FALLBACK_AVATAR} alt={u.nome} className="w-12 h-12 rounded-full object-cover" />
-            <div className="flex-1 min-w-0">
-              <p className="font-bold truncate">{u.nome}</p>
-              <p className="text-sm text-muted-foreground">
-                {u.idade} anos · {u.cidade}
-              </p>
-            </div>
-            <span
-              className={`text-sm font-semibold px-3 py-1 rounded-full ${u.conta_ativa ? "bg-success/20 text-success" : "bg-destructive/20 text-destructive"
-                }`}
-            >
-              {u.conta_ativa ? "Ativo" : "Bloqueado"}
-            </span>
-            <Button variant="outline" size="sm" className="min-h-[40px]" onClick={() => navigate(`/admin/users/${u.id}`)}>
-              Ver
-            </Button>
-          </div>
-        ))}
+        {users.map((u) => {
+          const isActive = Number(u.conta_ativa) === 1;
 
-        {/* sentinel do infinite scroll */}
+          return (
+            <div key={u.id} className="card-warm flex items-center gap-4">
+              <img src={FALLBACK_AVATAR} alt={u.nome} className="w-12 h-12 rounded-full object-cover" />
+              <div className="flex-1 min-w-0">
+                <p className="font-bold truncate">{u.nome}</p>
+                <p className="text-sm text-muted-foreground">
+                  {u.idade} anos · {u.cidade}
+                </p>
+              </div>
+
+              {/* ✅ AJUSTE: “Bloqueado” -> “Inativo” */}
+              <span
+                className={[
+                  "text-sm font-semibold px-3 py-1 rounded-full",
+                  isActive ? "bg-success/20 text-success" : "bg-muted text-muted-foreground",
+                ].join(" ")}
+              >
+                {isActive ? "Ativo" : "Inativo"}
+              </span>
+
+              <Button variant="outline" size="sm" className="min-h-[40px]" onClick={() => navigate(`/admin/users/${u.id}`)}>
+                Ver
+              </Button>
+            </div>
+          );
+        })}
+
         <div ref={sentinelRef} />
 
-        {/* status */}
         <div className="py-4 text-center text-sm text-muted-foreground">
           {loading ? "Carregando..." : hasMore ? "Role para carregar mais" : "Fim da lista"}
         </div>

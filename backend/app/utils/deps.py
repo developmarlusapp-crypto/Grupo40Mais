@@ -20,6 +20,10 @@ def get_current_user(
     creds: HTTPAuthorizationCredentials = Depends(bearer),
     db: Session = Depends(get_db),
 ) -> User:
+    """
+    Usuário autenticado (mesmo que conta_ativa=0).
+    Motivo: usuário inativo precisa conseguir logar para reativar/editar perfil.
+    """
     if not creds:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
@@ -35,9 +39,7 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
 
-    if user.conta_ativa == 0:
-        raise HTTPException(status_code=403, detail="Conta pausada")
-
+    # ✅ REMOVIDO: não bloquear conta_ativa aqui
     return user
 
 
@@ -45,6 +47,13 @@ def get_current_active_user(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> User:
+    """
+    Usuário que pode usar o APP (assinatura ativa + conta_ativa=1).
+    """
+    # ✅ bloqueia conta pausada/inativa aqui (onde faz sentido)
+    if user.conta_ativa == 0:
+        raise HTTPException(status_code=403, detail="Conta pausada")
+
     sub = get_active_subscription(db, user.id)
     if not sub:
         # ✅ 402 padronizado para o front

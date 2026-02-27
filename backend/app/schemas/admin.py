@@ -23,24 +23,27 @@ class AdminUserListItem(BaseModel):
 
 
 class AdminUsersListResponse(BaseModel):
-    # ✅ mantém compatibilidade
     items: list[AdminUserListItem]
-
-    # ✅ novos campos (não quebram o front antigo)
     total: int = 0
     has_more: bool = False
 
 
 class AdminUserUpdateRequest(BaseModel):
-    conta_ativa: int | None = Field(default=None, description="1=ativo, 0=pausado")
+    conta_ativa: int | None = Field(default=None, description="1=ativo, 0=inativo")
     role: str | None = Field(default=None, description="USER | ADMIN")
 
 
-# ✅ NOVO – stats básicos
+# ✅ Stats
 class AdminUsersStatsResponse(BaseModel):
     total: int
     ativos: int
+
+    # ✅ NOVO (preferido)
+    inativos: int
+
+    # ✅ compat antigo (mantém pra não quebrar nada)
     pausados: int
+
     deletados: int
 
 
@@ -58,12 +61,9 @@ class AdminReportUserMini(BaseModel):
 
 class AdminReportListItem(BaseModel):
     id: int
-
-    # mantém ids (compat)
     reporter_user_id: int
     target_user_id: int
 
-    # ✅ novos campos (nome/telefone)
     reporter: AdminReportUserMini | None = None
     target: AdminReportUserMini | None = None
 
@@ -72,8 +72,6 @@ class AdminReportListItem(BaseModel):
     context: str
     conversation_id: int | None
     status: str
-
-    # ✅ datetime (frontend formata pt-BR)
     created_at: datetime
 
     class Config:
@@ -81,10 +79,7 @@ class AdminReportListItem(BaseModel):
 
 
 class AdminReportsListResponse(BaseModel):
-    # ✅ mantém compatibilidade
     items: list[AdminReportListItem]
-
-    # ✅ novos campos (não quebram o front antigo)
     total: int = 0
     has_more: bool = False
 

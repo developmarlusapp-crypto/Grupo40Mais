@@ -1,4 +1,5 @@
 // PATH: src/contexts/AuthContext.tsx
+
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
 import { loginApi, meApi, registerApi } from "@/services/auth";
@@ -16,7 +17,7 @@ export interface User {
   active: boolean;
   createdAt: string;
   role?: "USER" | "ADMIN";
-  email?: string; // ✅ opcional no front
+  email?: string;
 }
 
 interface AuthContextType {
@@ -25,7 +26,7 @@ interface AuthContextType {
   logout: () => void;
   register: (data: {
     name: string;
-    email: string; // ✅ NOVO
+    email: string;
     phone: string;
     password: string;
     age: number;
@@ -76,7 +77,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         active: me.conta_ativa === 1,
         createdAt: me.created_at || "",
         role: me.role,
-        email: me.email, // ✅ se o backend passar
+        email: me.email,
       };
 
       persistUser(mapped);
@@ -124,24 +125,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const payload: any = {};
 
-        // ✅ novos campos
         if (typeof data.name === "string") payload.nome = data.name;
         if (typeof data.phone === "string") payload.telefone = data.phone;
         if (typeof data.age === "number") payload.idade = data.age;
         if (typeof data.gender === "string") payload.genero = mapGeneroToApi(data.gender as any);
 
-        // ✅ email (se quiser atualizar via perfil)
         if (typeof data.email === "string") payload.email = data.email;
 
-        // ✅ já existiam
         if (typeof data.city === "string") payload.cidade = data.city;
+
+        // ✅ inativar/ativar perfil
         if (typeof data.active === "boolean") payload.conta_ativa = data.active ? 1 : 0;
 
         if (typeof data.photo === "string" && data.photo.startsWith("data:image/")) {
           payload.foto_base64 = data.photo;
         }
 
-        // sem payload -> só atualiza local
         if (Object.keys(payload).length === 0) {
           setUser((prev) => {
             if (!prev) return prev;
@@ -175,7 +174,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   ? data.gender
                   : prev.gender,
 
-            // ✅ email
             email: typeof res.email === "string" ? res.email : typeof data.email === "string" ? data.email : prev.email,
 
             city: typeof res.cidade === "string" ? res.cidade : typeof data.city === "string" ? data.city : prev.city,
@@ -204,7 +202,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const register = useCallback(
     async (data: {
       name: string;
-      email: string; // ✅ NOVO
+      email: string;
       phone: string;
       password: string;
       age: number;
@@ -216,7 +214,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const tok = await registerApi({
           nome: data.name,
           telefone: data.phone,
-          email: data.email, // ✅ NOVO (aqui estava o problema do 422)
+          email: data.email,
           senha: data.password,
           idade: data.age,
           genero: mapGeneroToApi(data.gender),

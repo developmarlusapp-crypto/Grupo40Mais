@@ -1,4 +1,5 @@
 // PATH: src/services/admin.ts
+
 import { apiFetch } from "@/lib/api";
 
 // USERS
@@ -20,6 +21,19 @@ export type AdminUsersListResponse = {
     has_more?: boolean;
 };
 
+export type AdminUsersStatsResponse = {
+    total: number;
+    ativos: number;
+
+    // ✅ novo (preferido)
+    inativos?: number;
+
+    // ✅ compat antigo
+    pausados?: number;
+
+    deletados: number;
+};
+
 export async function adminListUsers(q?: string, limit = 50, offset = 0) {
     const qs = new URLSearchParams();
     if (q) qs.set("q", q);
@@ -27,6 +41,10 @@ export async function adminListUsers(q?: string, limit = 50, offset = 0) {
     qs.set("offset", String(offset));
     const s = qs.toString();
     return apiFetch<AdminUsersListResponse>(`/admin/users${s ? `?${s}` : ""}`, { method: "GET", auth: true });
+}
+
+export async function adminUsersStats() {
+    return apiFetch<AdminUsersStatsResponse>(`/admin/users/stats`, { method: "GET", auth: true });
 }
 
 export async function adminUpdateUser(userId: number, payload: { conta_ativa?: number; role?: "USER" | "ADMIN" }) {
@@ -51,11 +69,9 @@ export type AdminReportUserMini = {
 export type AdminReport = {
     id: number;
 
-    // mantemos os IDs pra não quebrar nada
     reporter_user_id: number;
     target_user_id: number;
 
-    // ✅ novos campos (para exibir nome/telefone)
     reporter?: AdminReportUserMini | null;
     target?: AdminReportUserMini | null;
 
@@ -65,7 +81,6 @@ export type AdminReport = {
     conversation_id: number | null;
     status: "OPEN" | "RESOLVED" | "IGNORED";
 
-    // backend vai mandar ISO (datetime) e o front formata pt-BR
     created_at: string;
 };
 

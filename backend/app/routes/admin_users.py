@@ -10,7 +10,7 @@ from app.schemas.admin import (
     AdminUsersListResponse,
     AdminUserListItem,
     AdminUserUpdateRequest,
-    AdminUsersStatsResponse,  # ✅ NOVO
+    AdminUsersStatsResponse,
 )
 from app.utils.deps import get_current_admin
 
@@ -31,7 +31,6 @@ def list_users(
         like = f"%{q.strip()}%"
         query = query.filter((User.nome.like(like)) | (User.telefone.like(like)))
 
-    # ✅ total real (sem limit/offset)
     total = query.with_entities(func.count(User.id)).scalar() or 0
 
     rows = (
@@ -64,7 +63,9 @@ def users_stats(
         .scalar()
         or 0
     )
-    pausados = (
+
+    # ✅ AJUSTE: conta_ativa=0 => INATIVO (não “bloqueado”)
+    inativos = (
         db.query(func.count(User.id))
         .filter(User.deleted_at.is_(None), User.conta_ativa == 0)
         .scalar()
@@ -74,7 +75,9 @@ def users_stats(
     return AdminUsersStatsResponse(
         total=int(total),
         ativos=int(ativos),
-        pausados=int(pausados),
+        inativos=int(inativos),
+        # ✅ compat (front antigo pode usar pausados)
+        pausados=int(inativos),
         deletados=int(deletados),
     )
 

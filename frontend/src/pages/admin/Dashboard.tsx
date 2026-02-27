@@ -1,20 +1,30 @@
 // PATH: src/pages/admin/Dashboard.tsx
+
 import { useEffect, useState } from "react";
-import { Users, Flag } from "lucide-react";
-import { adminListUsers, adminListReports } from "@/services/admin";
+import { Users, Flag, UserCheck, UserX } from "lucide-react";
+import { adminUsersStats, adminListReports } from "@/services/admin";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError } from "@/lib/api";
 
 const Dashboard = () => {
   const { toast } = useToast();
-  const [usersCount, setUsersCount] = useState(0);
+
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [activeUsers, setActiveUsers] = useState(0);
+  const [inactiveUsers, setInactiveUsers] = useState(0);
+
   const [openReports, setOpenReports] = useState(0);
 
   const load = async () => {
     try {
-      // ✅ pega total real do backend (sem travar em 200)
-      const u = await adminListUsers(undefined, 1, 0);
-      setUsersCount(u.total ?? (u.items || []).length);
+      // ✅ stats corretos (leves)
+      const s = await adminUsersStats();
+      setTotalUsers(s.total ?? 0);
+      setActiveUsers(s.ativos ?? 0);
+
+      // ✅ compat: se backend mandar inativos, usa; senão cai em pausados
+      const inativos = (typeof s.inativos === "number" ? s.inativos : undefined) ?? (s.pausados ?? 0);
+      setInactiveUsers(inativos);
 
       // ✅ pega total real das OPEN
       const r = await adminListReports("OPEN", 1, 0);
@@ -31,7 +41,9 @@ const Dashboard = () => {
   }, []);
 
   const stats = [
-    { icon: Users, label: "Usuários", value: usersCount, color: "text-primary" },
+    { icon: Users, label: "Usuários", value: totalUsers, color: "text-primary" },
+    { icon: UserCheck, label: "Ativos", value: activeUsers, color: "text-success" },
+    { icon: UserX, label: "Inativos", value: inactiveUsers, color: "text-muted-foreground" },
     { icon: Flag, label: "Denúncias pendentes", value: openReports, color: "text-destructive" },
   ];
 

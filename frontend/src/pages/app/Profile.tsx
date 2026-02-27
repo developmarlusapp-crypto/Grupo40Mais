@@ -1,4 +1,5 @@
 // PATH: src/pages/Profile.tsx
+
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -18,10 +19,7 @@ const Profile = () => {
   const { toast } = useToast();
 
   const [name, setName] = useState(user?.name || "");
-
-  // ✅ NOVO
   const [email, setEmail] = useState(user?.email || "");
-
   const [age, setAge] = useState(String(user?.age ?? ""));
   const [gender, setGender] = useState<"Masculino" | "Feminino">(user?.gender ?? "Masculino");
   const [city, setCity] = useState(user?.city || "");
@@ -71,10 +69,7 @@ const Profile = () => {
   const handleSaveAll = async () => {
     const trimmedName = (name || "").trim();
     const trimmedCity = (city || "").trim();
-
-    // ✅ NOVO
     const trimmedEmail = (email || "").trim().toLowerCase();
-
     const nAge = Number(age);
 
     if (trimmedName.length < 2) {
@@ -82,7 +77,6 @@ const Profile = () => {
       return;
     }
 
-    // ✅ NOVO – validação simples
     if (!trimmedEmail || !trimmedEmail.includes("@") || !trimmedEmail.includes(".")) {
       toast({ title: "E-mail inválido", variant: "destructive" });
       return;
@@ -101,7 +95,7 @@ const Profile = () => {
       setSavingAll(true);
       const ok = await updateUser({
         name: trimmedName,
-        email: trimmedEmail, // ✅ NOVO
+        email: trimmedEmail,
         age: nAge,
         gender,
         city: trimmedCity,
@@ -122,12 +116,22 @@ const Profile = () => {
     try {
       setSavingActive(true);
       const ok = await updateUser({ active: val });
+
       toast({
-        title: ok ? (val ? "Conta ativada" : "Conta pausada") : "Erro ao salvar",
+        title: ok ? (val ? "Conta ativada" : "Conta desativada") : "Erro ao salvar",
         variant: ok ? "default" : "destructive",
       });
 
-      if (!ok) setActive((prev) => !prev);
+      if (!ok) {
+        setActive((prev) => !prev);
+        return;
+      }
+
+      // ✅ AJUSTE: se desativou, desloga e manda pro login
+      if (val === false) {
+        logout();
+        navigate("/login");
+      }
     } finally {
       setSavingActive(false);
     }
@@ -139,7 +143,6 @@ const Profile = () => {
         <ArrowLeft className="h-5 w-5" /> Voltar
       </button>
 
-      {/* ✅ Ads: PROFILE (Topo) */}
       <AdSlot placement="APP_PROFILE_TOP" />
 
       <div className="flex flex-col items-center gap-4 mb-8">
@@ -193,7 +196,6 @@ const Profile = () => {
           <Input className="mt-1 min-h-[48px] text-base" value={user.phone} disabled />
         </div>
 
-        {/* ✅ NOVO: E-mail */}
         <div>
           <Label className="text-base font-semibold">E-mail</Label>
           <Input
@@ -214,12 +216,11 @@ const Profile = () => {
           {savingAll ? "Salvando..." : "Salvar alterações"}
         </Button>
 
-        {/* ✅ Ads: PROFILE (Meio) */}
         <AdSlot placement="APP_PROFILE_MID" />
 
         <div className="card-warm flex items-center justify-between">
           <div>
-            <p className="font-bold">Conta {active ? "Ativa" : "Pausada"}</p>
+            <p className="font-bold">Conta {active ? "Ativa" : "Inativa"}</p>
             <p className="text-sm text-muted-foreground">{active ? "Visível para outros" : "Invisível"}</p>
           </div>
           <Switch checked={active} onCheckedChange={handleToggleActive} disabled={savingActive} />
@@ -236,7 +237,6 @@ const Profile = () => {
           Sair
         </Button>
 
-        {/* ✅ Ads: PROFILE (Final) */}
         <AdSlot placement="APP_PROFILE_BOTTOM" />
       </div>
     </div>
