@@ -352,7 +352,7 @@ const GeneralChat = () => {
       } catch {
         // ignore
       }
-    }, 2000);
+    }, 10_000);
 
     return () => clearInterval(interval);
   }, [user]);
@@ -360,8 +360,13 @@ const GeneralChat = () => {
   // polling bloqueios
   useEffect(() => {
     loadBlocks();
-    const i = setInterval(loadBlocks, 4000);
-    return () => clearInterval(i);
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") loadBlocks();
+    };
+
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
   const sendMessage = async () => {

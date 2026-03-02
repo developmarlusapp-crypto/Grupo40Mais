@@ -204,8 +204,13 @@ const Conversation = () => {
 
   usePresencePing(60_000);
 
+  const presenceIds = useMemo(
+    () => (otherUser?.id ? [otherUser.id] : []),
+    [otherUser?.id]
+  );
+
   const { isOnline: isOtherOnline, lastSeenAt: otherLastSeenAt } = usePresence(
-    otherUser?.id ? [otherUser.id] : [],
+    presenceIds,
     90_000
   );
 
@@ -393,7 +398,14 @@ const Conversation = () => {
   useEffect(() => {
     if (!convoIdNum) return;
 
-    const interval = setInterval(async () => {
+    let alive = true;
+
+    async function tick() {
+      if (!alive) return;
+
+      // ✅ só faz polling se a aba estiver visível
+      if (document.visibilityState !== "visible") return;
+
       try {
         const since = lastIdRef.current || undefined;
         const res = await listPrivateMessages(convoIdNum, since, 200);
@@ -404,32 +416,38 @@ const Conversation = () => {
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), lastIdRef.current);
         lastIdRef.current = maxId;
 
-        res.items.forEach((m) => {
-          if (m.sender_foto_url || m.sender_idade || m.sender_cidade) {
-            const cached = getUserFromCache(String(m.sender_user_id));
-            upsertUserCache({
-              id: String(m.sender_user_id),
-              name: m.sender_nome,
-              photo: m.sender_foto_url || cached?.photo,
-              age: (m.sender_idade ?? undefined) || cached?.age,
-              city: (m.sender_cidade ?? undefined) || cached?.city,
-            });
-          }
-        });
-
         if (stickToBottomRef.current) scrollToBottom("smooth");
       } catch {
         // ignore
       }
-    }, 2000);
+    }
 
-    return () => clearInterval(interval);
+    // ✅ roda uma vez na entrada
+    tick();
+
+    const interval = setInterval(tick, 10_000);
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVis);
+
+    return () => {
+      alive = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [convoIdNum]);
 
   useEffect(() => {
     loadBlocks();
-    const i = setInterval(loadBlocks, 4000);
-    return () => clearInterval(i);
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") loadBlocks();
+    };
+
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
   const sendImageOnly = async (file: File) => {

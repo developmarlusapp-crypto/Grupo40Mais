@@ -5,41 +5,52 @@ import { presenceUsers, type PresenceItem } from "@/services/presence";
 type PresenceMap = Record<number, PresenceItem>;
 
 export function usePresence(userIds: Array<number | string>, intervalMs = 90_000) {
-    const ids = useMemo(() => {
+    // normaliza ids e gera uma CHAVE estável
+    const idsKey = useMemo(() => {
         const uniq = new Set<number>();
         (userIds || []).forEach((x) => {
             const n = Number(x);
             if (Number.isFinite(n) && n > 0) uniq.add(n);
         });
-        return Array.from(uniq);
+
+        const arr = Array.from(uniq);
+        arr.sort((a, b) => a - b);
+        return arr.join(","); // ✅ chave estável
     }, [userIds]);
 
+    const idsArr = useMemo(() => {
+        if (!idsKey) return [];
+        return idsKey.split(",").map((x) => Number(x)).filter((n) => Number.isFinite(n) && n > 0);
+    }, [idsKey]);
+
     const [map, setMap] = useState<PresenceMap>({});
-    const idsRef = useRef<number[]>([]);
-    idsRef.current = ids;
+
+    const inFlightRef = useRef(false);
 
     useEffect(() => {
         let alive = true;
 
         async function load() {
-            const current = idsRef.current;
-            if (!current.length) return;
+            if (!idsArr.length) return;
+            if (inFlightRef.current) return; // ✅ evita overlap (super importante)
+            inFlightRef.current = true;
 
             try {
-                const res = await presenceUsers(current);
+                const res = await presenceUsers(idsArr);
                 if (!alive) return;
 
                 const next: PresenceMap = {};
                 for (const it of res.items) next[it.id] = it;
 
-                // merge com o que já tinha (pra não piscar)
                 setMap((prev) => ({ ...prev, ...next }));
             } catch {
                 // silencioso
+            } finally {
+                inFlightRef.current = false;
             }
         }
 
-        // carrega imediato quando os ids mudam
+        // ✅ só dispara quando idsKey muda de verdade
         load();
 
         const t = setInterval(load, intervalMs);
@@ -47,7 +58,7 @@ export function usePresence(userIds: Array<number | string>, intervalMs = 90_000
             alive = false;
             clearInterval(t);
         };
-    }, [ids, intervalMs]);
+    }, [idsKey, intervalMs]); // ✅ agora depende de string estável
 
     function isOnline(id: number | string) {
         const n = Number(id);
