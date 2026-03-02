@@ -21,7 +21,9 @@ import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
-import AdSlot from "@/components/AdSlot";
+import ChatSuggestions from "@/components/ChatSuggestions";
+
+
 
 type ReplyPreviewUI = {
   id: string;
@@ -96,6 +98,7 @@ const Conversation = () => {
 
   const [messages, setMessages] = useState<PrivateMessageUI[]>([]);
   const [text, setText] = useState("");
+  const [hasSentFirstMessage, setHasSentFirstMessage] = useState(false);
 
   // ✅ NOVO: reply state
   const [replyingTo, setReplyingTo] = useState<PrivateMessageUI | null>(null);
@@ -285,6 +288,9 @@ const Conversation = () => {
 
         const res = await listPrivateMessages(convoIdNum, undefined, 100);
         setMessages(res.items.map(toUi));
+        if (res.items.length > 0) {
+          setHasSentFirstMessage(true);
+        }
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
@@ -379,6 +385,7 @@ const Conversation = () => {
       setMessages((prev) => [...prev, toUi(sent)]);
       setText("");
       setReplyingTo(null); // ✅ limpa reply
+      setHasSentFirstMessage(true);
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
       stickToBottomRef.current = true;
@@ -526,11 +533,6 @@ const Conversation = () => {
 
         <div className="px-4 pt-3 pb-3">
           <SafetyBanner compact />
-
-          {/* ✅ Ads: Chat Privado (Topo) */}
-          <div className="max-w-2xl mx-auto">
-            <AdSlot placement="APP_PRIVATE_CHAT_TOP" className="my-3" />
-          </div>
         </div>
       </div>
 
@@ -646,6 +648,19 @@ const Conversation = () => {
         </div>
       )}
 
+      {/* ✅ Suggestions */}
+      <div
+        className="fixed left-0 right-0 z-40 bg-background"
+        style={{
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
+        }}
+      >
+        <ChatSuggestions
+          type="private"
+          hasSentFirstMessage={hasSentFirstMessage}
+          onSelect={(value) => setText(value)}
+        />
+      </div>
       {/* ✅ INPUT FIXO */}
       <div
         className="fixed left-0 right-0 z-50 border-t border-border bg-card"

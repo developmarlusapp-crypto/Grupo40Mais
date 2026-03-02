@@ -15,6 +15,9 @@ from app.schemas.chat import (
 from app.utils.deps import get_current_active_user
 from app.utils.chat import get_or_create_public_conversation
 
+from app.schemas.chat_suggestions import ChatSuggestionsResponse, ChatSuggestionItem
+from app.services.chat_suggestions_service import get_suggestions
+
 router = APIRouter(prefix="/chat/public", tags=["Chat - Public"])
 
 
@@ -155,3 +158,15 @@ def list_public_messages(
         )
 
     return PublicMessagesListResponse(conversation_id=convo.id, items=items)
+
+
+@router.get("/suggestions", response_model=ChatSuggestionsResponse)
+def list_public_suggestions(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    suggestions = get_suggestions(db, "PUBLIC")
+
+    return ChatSuggestionsResponse(
+        items=[ChatSuggestionItem(id=s.id, text=s.text) for s in suggestions]
+    )

@@ -25,6 +25,9 @@ from app.utils.deps import get_current_active_user
 from app.utils.chat_private import create_private_conversation, user_is_participant
 from app.utils.moderation import is_blocked_between
 
+from app.schemas.chat_suggestions import ChatSuggestionsResponse, ChatSuggestionItem
+from app.services.chat_suggestions_service import get_suggestions
+
 router = APIRouter(prefix="/chat/private", tags=["Chat - Private"])
 
 
@@ -408,3 +411,15 @@ def list_private_messages(
         )
 
     return PrivateMessagesListResponse(conversation_id=conversation_id, items=items)
+
+
+@router.get("/suggestions", response_model=ChatSuggestionsResponse)
+def list_private_suggestions(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    suggestions = get_suggestions(db, "PRIVATE")
+
+    return ChatSuggestionsResponse(
+        items=[ChatSuggestionItem(id=s.id, text=s.text) for s in suggestions]
+    )

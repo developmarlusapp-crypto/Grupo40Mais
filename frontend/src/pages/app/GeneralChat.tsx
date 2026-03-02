@@ -17,7 +17,8 @@ import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
-import AdSlot from "@/components/AdSlot";
+import ChatSuggestions from "@/components/ChatSuggestions";
+
 
 type ReplyPreviewUI = {
   id: string;
@@ -99,6 +100,7 @@ const GeneralChat = () => {
 
   const [messages, setMessages] = useState<ChatMessageUI[]>([]);
   const [text, setText] = useState("");
+  const [hasSentFirstMessage, setHasSentFirstMessage] = useState(false);
   const [selectedUser, setSelectedUser] = useState<ChatMessageUI | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
 
@@ -244,6 +246,9 @@ const GeneralChat = () => {
         const ui = uiAll.length > MAX_MESSAGES ? uiAll.slice(uiAll.length - MAX_MESSAGES) : uiAll;
 
         setMessages(ui);
+        if (ui.length > 0) {
+          setHasSentFirstMessage(true);
+        }
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
@@ -318,6 +323,7 @@ const GeneralChat = () => {
       setMessages((prev) => mergeAppendUniqueTrim(prev, [ui]));
       setText("");
       setReplyingTo(null); // ✅ limpa reply
+      setHasSentFirstMessage(true);
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
       stickToBottomRef.current = true;
@@ -369,11 +375,6 @@ const GeneralChat = () => {
       {/* ✅ TOPO FIXO */}
       <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background px-4 pt-3 pb-2">
         <SafetyBanner />
-
-        {/* ✅ Ads: Chat Geral (Topo) */}
-        <div className="max-w-2xl mx-auto">
-          <AdSlot placement="APP_PUBLIC_CHAT_TOP" className="my-3" />
-        </div>
       </div>
 
       {/* ✅ MIOLO */}
@@ -534,7 +535,19 @@ const GeneralChat = () => {
           </div>
         </div>
       )}
-
+      {/* ✅ Suggestions */}
+      <div
+        className="fixed left-0 right-0 z-40 bg-background"
+        style={{
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
+        }}
+      >
+        <ChatSuggestions
+          type="public"
+          hasSentFirstMessage={hasSentFirstMessage}
+          onSelect={(value) => setText(value)}
+        />
+      </div>
       {/* ✅ INPUT FIXO */}
       <div
         className="fixed left-0 right-0 z-50 border-t border-border bg-card"

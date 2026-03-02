@@ -144,3 +144,24 @@ export async function sendPrivateMessage(conversationId: number, content: string
         auth: true,
     });
 }
+
+// -------- Suggestions --------
+
+export type ChatSuggestion = {
+    id: number;
+    text: string;
+};
+
+export async function listPublicSuggestions() {
+    return apiFetch<ChatSuggestion[]>("/chat/public/suggestions", {
+        method: "GET",
+        auth: true,
+    });
+}
+
+export async function listPrivateSuggestions() {
+    return apiFetch<ChatSuggestion[]>("/chat/private/suggestions", {
+        method: "GET",
+        auth: true,
+    });
+}
