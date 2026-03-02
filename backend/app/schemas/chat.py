@@ -1,7 +1,7 @@
 # PATH: app/schemas/chat.py
 
 from pydantic import BaseModel, Field
-
+from app.schemas.chat_reactions import ReactionSummary
 
 class ReplyPreview(BaseModel):
     id: int
@@ -23,10 +23,9 @@ class PublicMessageResponse(BaseModel):
     content: str
     created_at: str
 
-    # ✅ NOVO: reply
     reply_to_message_id: int | None = None
     reply_preview: ReplyPreview | None = None
-
+    reactions: list[ReactionSummary] = []
 
 class PublicMessagesListResponse(BaseModel):
     conversation_id: int

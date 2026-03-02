@@ -24,6 +24,7 @@ export type PublicMessage = {
     // ✅ NOVO
     reply_to_message_id?: number | null;
     reply_preview?: ReplyPreview | null;
+    reactions?: ReactionSummary[];
 };
 
 export async function listPublicMessages(sinceId?: number, limit = 100) {
@@ -121,6 +122,7 @@ export type PrivateMessage = {
     // ✅ NOVO
     reply_to_message_id?: number | null;
     reply_preview?: ReplyPreview | null;
+    reactions?: ReactionSummary[];
 };
 
 export async function listPrivateMessages(conversationId: number, sinceId?: number, limit = 100) {
@@ -162,6 +164,28 @@ export async function listPublicSuggestions() {
 export async function listPrivateSuggestions() {
     return apiFetch<ChatSuggestion[]>("/chat/private/suggestions", {
         method: "GET",
+        auth: true,
+    });
+}
+
+export type ReactionSummary = {
+    emoji: string;
+    count: number;
+    reacted_by_me: boolean;
+};
+
+export async function reactPublicMessage(messageId: number, emoji: string) {
+    return apiFetch(`/chat/public/messages/${messageId}/react`, {
+        method: "POST",
+        body: JSON.stringify({ emoji }),
+        auth: true,
+    });
+}
+
+export async function reactPrivateMessage(conversationId: number, messageId: number, emoji: string) {
+    return apiFetch(`/chat/private/${conversationId}/messages/${messageId}/react`, {
+        method: "POST",
+        body: JSON.stringify({ emoji }),
         auth: true,
     });
 }

@@ -9,7 +9,7 @@ import UserProfileModal from "@/components/UserProfileModal";
 import SafetyBanner from "@/components/SafetyBanner";
 import { useToast } from "@/hooks/use-toast";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
-import { listPublicMessages, sendPublicMessage, type PublicMessage } from "@/services/chat";
+import { listPublicMessages, sendPublicMessage, reactPublicMessage, type PublicMessage } from "@/services/chat";
 import { blockUser, unblockUser, listBlocks, createReport } from "@/services/moderation";
 import { createInvite } from "@/services/chat";
 import { ApiError } from "@/lib/api";
@@ -18,7 +18,7 @@ import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
 import ChatSuggestions from "@/components/ChatSuggestions";
-
+import MessageReactions from "@/components/MessageReactions";
 
 type ReplyPreviewUI = {
   id: string;
@@ -39,6 +39,7 @@ type ChatMessageUI = {
   // ✅ NOVO
   replyToMessageId?: string | null;
   replyPreview?: ReplyPreviewUI | null;
+  reactions?: { emoji: string; count: number; reacted_by_me: boolean }[];
 };
 
 function toUi(m: PublicMessage): ChatMessageUI {
@@ -72,6 +73,7 @@ function toUi(m: PublicMessage): ChatMessageUI {
     replyPreview: m.reply_preview
       ? { id: String(m.reply_preview.id), senderName: m.reply_preview.sender_nome, snippet: m.reply_preview.content_snippet }
       : null,
+    reactions: m.reactions || [],
   };
 }
 
@@ -166,6 +168,62 @@ const GeneralChat = () => {
       }
       return x;
     });
+  };
+
+  const applyReactionToggle = (
+    prev: any[],
+    messageId: string,
+    emoji: string
+  ) => {
+    return prev.map((m) => {
+      if (m.id !== messageId) return m;
+
+      const list = [...(m.reactions || [])];
+
+      // ✅ 1) se eu já reagi com outro emoji, remover ele primeiro
+      const mineIdx = list.findIndex((r) => r.reacted_by_me);
+      if (mineIdx !== -1 && list[mineIdx].emoji !== emoji) {
+        const cur = list[mineIdx];
+        const nextCount = Math.max(0, (cur.count || 0) - 1);
+        if (nextCount === 0) list.splice(mineIdx, 1);
+        else list[mineIdx] = { ...cur, count: nextCount, reacted_by_me: false };
+      }
+
+      // ✅ 2) agora aplica toggle no emoji clicado
+      const idx = list.findIndex((r) => r.emoji === emoji);
+
+      if (idx === -1) {
+        list.push({ emoji, count: 1, reacted_by_me: true });
+      } else {
+        const cur = list[idx];
+        if (cur.reacted_by_me) {
+          const nextCount = Math.max(0, (cur.count || 0) - 1);
+          if (nextCount === 0) list.splice(idx, 1);
+          else list[idx] = { ...cur, count: nextCount, reacted_by_me: false };
+        } else {
+          list[idx] = { ...cur, count: (cur.count || 0) + 1, reacted_by_me: true };
+        }
+      }
+
+      return { ...m, reactions: list };
+    });
+  };
+
+
+  const onReactMessage = async (messageId: string, emoji: string) => {
+    if (!user) return;
+
+    // optimistic
+    setMessages((prev) => applyReactionToggle(prev, messageId, emoji));
+
+    try {
+      await reactPublicMessage(Number(messageId), emoji);
+    } catch (e) {
+      // reverte (toggla de volta)
+      setMessages((prev) => applyReactionToggle(prev, messageId, emoji));
+      const msg = e instanceof ApiError ? e.detail : "Falha ao reagir";
+      toast({ title: msg, variant: "destructive" });
+    }
   };
 
   const mergeAppendUniqueTrim = (prev: ChatMessageUI[], incoming: ChatMessageUI[]) => {
@@ -456,6 +514,11 @@ const GeneralChat = () => {
                       )}
 
                       <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+
+                      <MessageReactions
+                        reactions={msg.reactions || []}
+                        onReact={(emoji) => onReactMessage(msg.id, emoji)}
+                      />
 
                       <div className="mt-2 flex items-center justify-between gap-3">
                         <button

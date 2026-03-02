@@ -28,6 +28,9 @@ from app.utils.moderation import is_blocked_between
 from app.schemas.chat_suggestions import ChatSuggestionsResponse, ChatSuggestionItem
 from app.services.chat_suggestions_service import get_suggestions
 
+from app.schemas.chat_reactions import ReactRequest
+from app.services.message_reactions_service import toggle_reaction, get_reactions_summary
+
 router = APIRouter(prefix="/chat/private", tags=["Chat - Private"])
 
 
@@ -338,6 +341,30 @@ def send_private_message(
     )
 
 
+@router.post("/{conversation_id}/messages/{message_id}/react")
+def react_private_message(
+    conversation_id: int,
+    message_id: int,
+    payload: ReactRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
+        raise HTTPException(status_code=403, detail="Você não participa desta conversa")
+
+    # ✅ garante que a msg existe e pertence a esta conversa
+    msg = db.query(Message).filter(Message.id == message_id).first()
+    if not msg or msg.conversation_id != conversation_id:
+        raise HTTPException(status_code=404, detail="Mensagem não encontrada nesta conversa")
+
+    try:
+        toggle_reaction(db, message_id, user.id, payload.emoji)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {"ok": True}
+
+
 @router.get("/{conversation_id}/messages", response_model=PrivateMessagesListResponse)
 def list_private_messages(
     conversation_id: int,
@@ -384,6 +411,10 @@ def list_private_messages(
         )
         rows = list(reversed(rows_desc))
 
+    # ✅ reactions_map SEMPRE antes do loop (nos dois cenários)
+    message_ids = [m.id for (m, *_rest) in rows]
+    reactions_map = get_reactions_summary(db, message_ids, user.id)
+
     items: list[PrivateMessageResponse] = []
     for (m, sender_nome, foto_url, idade, cidade, r_id, r_sender_nome, r_content) in rows:
         rp = None
@@ -407,6 +438,7 @@ def list_private_messages(
                 created_at=str(m.created_at),
                 reply_to_message_id=m.reply_to_message_id,
                 reply_preview=rp,
+                reactions=reactions_map.get(m.id, []),
             )
         )
 

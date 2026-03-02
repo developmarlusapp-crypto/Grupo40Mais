@@ -12,6 +12,7 @@ import { ApiError } from "@/lib/api";
 import {
   listPrivateMessages,
   sendPrivateMessage,
+  reactPrivateMessage,
   listPrivateConversations,
   type PrivateMessage as ApiPrivateMessage,
 } from "@/services/chat";
@@ -22,7 +23,7 @@ import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
 import ChatSuggestions from "@/components/ChatSuggestions";
-
+import MessageReactions from "@/components/MessageReactions";
 
 
 type ReplyPreviewUI = {
@@ -42,6 +43,7 @@ type PrivateMessageUI = {
   // ✅ NOVO
   replyToMessageId?: string | null;
   replyPreview?: ReplyPreviewUI | null;
+  reactions?: { emoji: string; count: number; reacted_by_me: boolean }[];
 };
 
 const toUi = (m: ApiPrivateMessage): PrivateMessageUI => ({
@@ -55,6 +57,7 @@ const toUi = (m: ApiPrivateMessage): PrivateMessageUI => ({
   replyPreview: m.reply_preview
     ? { id: String(m.reply_preview.id), senderName: m.reply_preview.sender_nome, snippet: m.reply_preview.content_snippet }
     : null,
+  reactions: m.reactions || [],
 });
 
 type NavState = {
@@ -95,6 +98,59 @@ const Conversation = () => {
   const { toast } = useToast();
 
   const convoIdNum = Number(conversationId || 0);
+
+  const applyReactionToggle = (
+    prev: PrivateMessageUI[],
+    messageId: string,
+    emoji: string
+  ) => {
+    return prev.map((m) => {
+      if (m.id !== messageId) return m;
+
+      const list = [...(m.reactions || [])];
+
+      // ✅ 1) Se eu já reagi com algum emoji diferente, remover primeiro
+      const mineIdx = list.findIndex((r) => r.reacted_by_me);
+      if (mineIdx !== -1 && list[mineIdx].emoji !== emoji) {
+        const cur = list[mineIdx];
+        const nextCount = Math.max(0, (cur.count || 0) - 1);
+        if (nextCount === 0) list.splice(mineIdx, 1);
+        else list[mineIdx] = { ...cur, count: nextCount, reacted_by_me: false };
+      }
+
+      // ✅ 2) Agora toggle do emoji clicado
+      const idx = list.findIndex((r) => r.emoji === emoji);
+
+      if (idx === -1) {
+        list.push({ emoji, count: 1, reacted_by_me: true });
+      } else {
+        const cur = list[idx];
+        if (cur.reacted_by_me) {
+          const nextCount = Math.max(0, (cur.count || 0) - 1);
+          if (nextCount === 0) list.splice(idx, 1);
+          else list[idx] = { ...cur, count: nextCount, reacted_by_me: false };
+        } else {
+          list[idx] = { ...cur, count: (cur.count || 0) + 1, reacted_by_me: true };
+        }
+      }
+
+      return { ...m, reactions: list };
+    });
+  };
+
+  const onReactMessage = async (messageId: string, emoji: string) => {
+    if (!user || !convoIdNum) return;
+
+    setMessages((prev) => applyReactionToggle(prev, messageId, emoji));
+
+    try {
+      await reactPrivateMessage(convoIdNum, Number(messageId), emoji);
+    } catch (e) {
+      setMessages((prev) => applyReactionToggle(prev, messageId, emoji));
+      const msg = e instanceof ApiError ? e.detail : "Falha ao reagir";
+      toast({ title: msg, variant: "destructive" });
+    }
+  };
 
   const [messages, setMessages] = useState<PrivateMessageUI[]>([]);
   const [text, setText] = useState("");
@@ -587,7 +643,10 @@ const Conversation = () => {
                       )}
 
                       <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-
+                      <MessageReactions
+                        reactions={msg.reactions || []}
+                        onReact={(emoji) => onReactMessage(msg.id, emoji)}
+                      />
                       <div className="mt-2 flex items-center justify-between gap-3">
                         <button
                           type="button"

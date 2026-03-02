@@ -1,7 +1,7 @@
 # PATH: app/schemas/chat_private.py
 
 from pydantic import BaseModel, Field
-
+from app.schemas.chat_reactions import ReactionSummary
 
 # ---------- Invites ----------
 class PrivateInviteCreateRequest(BaseModel):
@@ -67,7 +67,6 @@ class PrivateMessageResponse(BaseModel):
     sender_user_id: int
     sender_nome: str
 
-    # ✅ opcionais
     sender_foto_url: str | None = None
     sender_idade: int | None = None
     sender_cidade: str | None = None
@@ -78,7 +77,7 @@ class PrivateMessageResponse(BaseModel):
     # ✅ NOVO: reply
     reply_to_message_id: int | None = None
     reply_preview: ReplyPreview | None = None
-
+    reactions: list[ReactionSummary] = []
 
 class PrivateMessagesListResponse(BaseModel):
     conversation_id: int

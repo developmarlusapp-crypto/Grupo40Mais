@@ -18,6 +18,9 @@ from app.utils.chat import get_or_create_public_conversation
 from app.schemas.chat_suggestions import ChatSuggestionsResponse, ChatSuggestionItem
 from app.services.chat_suggestions_service import get_suggestions
 
+from app.schemas.chat_reactions import ReactRequest
+from app.services.message_reactions_service import toggle_reaction, get_reactions_summary
+
 router = APIRouter(prefix="/chat/public", tags=["Chat - Public"])
 
 
@@ -45,7 +48,6 @@ def send_public_message(
 
     reply_preview = None
     if reply_to_id:
-        # valida se a msg existe e é da mesma conversa
         reply_msg = (
             db.query(Message, User.nome)
             .join(User, User.id == Message.sender_user_id)
@@ -88,6 +90,28 @@ def send_public_message(
     )
 
 
+@router.post("/messages/{message_id}/react")
+def react_public_message(
+    message_id: int,
+    payload: ReactRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    # ✅ garante que a msg existe e é da conversa pública
+    convo = get_or_create_public_conversation(db)
+
+    msg = db.query(Message).filter(Message.id == message_id).first()
+    if not msg or msg.conversation_id != convo.id:
+        raise HTTPException(status_code=404, detail="Mensagem não encontrada")
+
+    try:
+        toggle_reaction(db, message_id, user.id, payload.emoji)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {"ok": True}
+
+
 @router.get("/messages", response_model=PublicMessagesListResponse)
 def list_public_messages(
     db: Session = Depends(get_db),
@@ -117,6 +141,7 @@ def list_public_messages(
         .outerjoin(ReplyUser, ReplyUser.id == ReplyMsg.sender_user_id)
         .filter(Message.conversation_id == convo.id)
     )
+    reactions_map = {}
 
     if since_id is not None:
         rows = (
@@ -132,6 +157,10 @@ def list_public_messages(
             .all()
         )
         rows = list(reversed(rows_desc))
+
+    # ✅ reactions_map SEMPRE antes do loop (nos dois cenários)
+    message_ids = [m.id for (m, *_rest) in rows]
+    reactions_map = get_reactions_summary(db, message_ids, user.id)
 
     items: list[PublicMessageResponse] = []
     for (m, sender_nome, foto_url, r_id, r_sender_nome, r_content) in rows:
@@ -154,6 +183,7 @@ def list_public_messages(
                 created_at=str(m.created_at),
                 reply_to_message_id=m.reply_to_message_id,
                 reply_preview=rp,
+                reactions=reactions_map.get(m.id, []),
             )
         )
 
