@@ -72,6 +72,7 @@ class PrivateMessageResponse(BaseModel):
     sender_cidade: str | None = None
 
     content: str
+    image_url: str | None = None  # ✅ NOVO
     created_at: str
 
     # ✅ NOVO: reply
@@ -79,6 +80,10 @@ class PrivateMessageResponse(BaseModel):
     reply_preview: ReplyPreview | None = None
     reactions: list[ReactionSummary] = []
 
+
 class PrivateMessagesListResponse(BaseModel):
     conversation_id: int
     items: list[PrivateMessageResponse]
+    
+    
+    

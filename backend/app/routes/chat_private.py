@@ -1,14 +1,20 @@
 # PATH: app/routes/chat_private.py
 
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query
+from pathlib import Path
+import os
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.orm import Session, aliased
 
+from app.config import settings
 from app.db.session import get_db
 from app.models.user import User
 from app.models.message import Message
 from app.models.private_chat_invite import PrivateChatInvite
 from app.models.conversation_participant import ConversationParticipant
+from app.models.conversation import Conversation
 from app.schemas.chat_private import (
     PrivateInviteCreateRequest,
     PrivateInviteRespondRequest,
@@ -30,6 +36,7 @@ from app.services.chat_suggestions_service import get_suggestions
 
 from app.schemas.chat_reactions import ReactRequest
 from app.services.message_reactions_service import toggle_reaction, get_reactions_summary
+from fastapi import Form
 
 router = APIRouter(prefix="/chat/private", tags=["Chat - Private"])
 
@@ -37,6 +44,16 @@ router = APIRouter(prefix="/chat/private", tags=["Chat - Private"])
 def _snippet(txt: str, max_len: int = 80) -> str:
     s = (txt or "").strip().replace("\n", " ")
     return (s[: max_len - 1] + "…") if len(s) > max_len else s
+
+
+def _is_allowed_image(filename: str, content_type: str | None) -> bool:
+    # MVP: aceita só jpg/png/webp
+    ct = (content_type or "").lower().strip()
+    if ct in {"image/jpeg", "image/jpg", "image/png", "image/webp"}:
+        return True
+
+    ext = os.path.splitext(filename or "")[1].lower()
+    return ext in {".jpg", ".jpeg", ".png", ".webp"}
 
 
 @router.post("/invite", response_model=PrivateInviteResponse)
@@ -277,6 +294,11 @@ def send_private_message(
     if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
         raise HTTPException(status_code=403, detail="Você não participa desta conversa")
 
+    # ✅ garante que é conversa PRIVATE (após aceite)
+    convo = db.query(Conversation).filter(Conversation.id == conversation_id).first()
+    if not convo or convo.type != "PRIVATE":
+        raise HTTPException(status_code=403, detail="Upload e mensagens privadas só são permitidos em conversas privadas")
+
     other_ids = (
         db.query(ConversationParticipant.user_id)
         .filter(
@@ -335,9 +357,99 @@ def send_private_message(
         sender_idade=user.idade,
         sender_cidade=user.cidade,
         content=msg.content,
+        image_url=getattr(msg, "image_url", None),  # ✅ NOVO
         created_at=str(msg.created_at),
         reply_to_message_id=msg.reply_to_message_id,
         reply_preview=reply_preview,
+    )
+
+
+# ✅✅✅ NOVO ENDPOINT: upload de imagem (somente PV após aceite)
+@router.post("/{conversation_id}/images", response_model=PrivateMessageResponse)
+def upload_private_image(
+    conversation_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    # 1) precisa ser participante
+    if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
+        raise HTTPException(status_code=403, detail="Você não participa desta conversa")
+
+    # 2) conversa precisa ser PRIVATE (garante "após aceitar convite")
+    convo = db.query(Conversation).filter(Conversation.id == conversation_id).first()
+    if not convo or convo.type != "PRIVATE":
+        raise HTTPException(status_code=403, detail="Upload de imagem permitido somente em chat privado")
+
+    # 3) bloqueio entre participantes
+    other_ids = (
+        db.query(ConversationParticipant.user_id)
+        .filter(
+            ConversationParticipant.conversation_id == conversation_id,
+            ConversationParticipant.user_id != user.id,
+        )
+        .all()
+    )
+    other_user_id = other_ids[0][0] if other_ids else None
+    if other_user_id and is_blocked_between(db, user.id, other_user_id):
+        raise HTTPException(status_code=403, detail="Você não pode enviar mensagens para este usuário")
+
+    # 4) validar arquivo
+    if not file or not file.filename:
+        raise HTTPException(status_code=400, detail="Arquivo inválido")
+
+    if not _is_allowed_image(file.filename, file.content_type):
+        raise HTTPException(status_code=400, detail="Formato inválido. Envie JPG, PNG ou WEBP")
+
+    # 5) salvar em /media/private/<conversation_id>/
+    media_root = Path(settings.MEDIA_ROOT)
+    target_dir = media_root / "private" / str(conversation_id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    ext = os.path.splitext(file.filename)[1].lower() or ".jpg"
+    safe_name = f"{uuid.uuid4().hex}{ext}"
+    abs_path = target_dir / safe_name
+
+    data = file.file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Arquivo vazio")
+
+    # MVP: limite simples (ex: 5MB)
+    max_bytes = 5 * 1024 * 1024
+    if len(data) > max_bytes:
+        raise HTTPException(status_code=400, detail="Imagem muito grande. Máximo 5MB")
+
+    abs_path.write_bytes(data)
+
+    # URL pública via StaticFiles (/media)
+    image_url = f"/media/private/{conversation_id}/{safe_name}"
+
+    # 6) cria mensagem com placeholder (SEM alterar content NOT NULL)
+    msg = Message(
+        conversation_id=conversation_id,
+        sender_user_id=user.id,
+        content="📷 Imagem",
+        image_url=image_url,
+        reply_to_message_id=None,
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+
+    return PrivateMessageResponse(
+        id=msg.id,
+        conversation_id=msg.conversation_id,
+        sender_user_id=msg.sender_user_id,
+        sender_nome=user.nome,
+        sender_foto_url=user.foto_url,
+        sender_idade=user.idade,
+        sender_cidade=user.cidade,
+        content=msg.content,
+        image_url=msg.image_url,
+        created_at=str(msg.created_at),
+        reply_to_message_id=msg.reply_to_message_id,
+        reply_preview=None,
+        reactions=[],
     )
 
 
@@ -435,6 +547,7 @@ def list_private_messages(
                 sender_idade=idade,
                 sender_cidade=cidade,
                 content=m.content,
+                image_url=getattr(m, "image_url", None),  # ✅ NOVO
                 created_at=str(m.created_at),
                 reply_to_message_id=m.reply_to_message_id,
                 reply_preview=rp,
@@ -454,4 +567,122 @@ def list_private_suggestions(
 
     return ChatSuggestionsResponse(
         items=[ChatSuggestionItem(id=s.id, text=s.text) for s in suggestions]
+    )
+    
+@router.post("/{conversation_id}/messages-multipart", response_model=PrivateMessageResponse)
+def send_private_message_multipart(
+    conversation_id: int,
+    content: str = Form(default=""),
+    reply_to_message_id: int | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    # 1) precisa ser participante
+    if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
+        raise HTTPException(status_code=403, detail="Você não participa desta conversa")
+
+    # 2) conversa precisa ser PRIVATE
+    convo = db.query(Conversation).filter(Conversation.id == conversation_id).first()
+    if not convo or convo.type != "PRIVATE":
+        raise HTTPException(status_code=403, detail="Mensagens privadas só são permitidas em conversas privadas")
+
+    # 3) bloqueio entre participantes
+    other_ids = (
+        db.query(ConversationParticipant.user_id)
+        .filter(
+            ConversationParticipant.conversation_id == conversation_id,
+            ConversationParticipant.user_id != user.id,
+        )
+        .all()
+    )
+    other_user_id = other_ids[0][0] if other_ids else None
+    if other_user_id and is_blocked_between(db, user.id, other_user_id):
+        raise HTTPException(status_code=403, detail="Você não pode enviar mensagens para este usuário")
+
+    # 4) valida conteúdo
+    txt = (content or "").strip()
+
+    if not txt and not file:
+        raise HTTPException(status_code=400, detail="Mensagem vazia")
+
+    # 5) reply preview
+    reply_preview = None
+    if reply_to_message_id:
+        reply_row = (
+            db.query(Message, User.nome)
+            .join(User, User.id == Message.sender_user_id)
+            .filter(Message.id == reply_to_message_id)
+            .first()
+        )
+        if not reply_row:
+            raise HTTPException(status_code=400, detail="Mensagem de resposta não encontrada")
+
+        rm, rm_sender_nome = reply_row
+        if rm.conversation_id != conversation_id:
+            raise HTTPException(status_code=400, detail="Mensagem de resposta não pertence a esta conversa")
+
+        reply_preview = ReplyPreview(
+            id=rm.id,
+            sender_nome=rm_sender_nome,
+            content_snippet=_snippet(rm.content),
+        )
+
+    # 6) se veio imagem, salva e gera image_url
+    image_url = None
+    if file:
+        if not file.filename:
+            raise HTTPException(status_code=400, detail="Arquivo inválido")
+
+        if not _is_allowed_image(file.filename, file.content_type):
+            raise HTTPException(status_code=400, detail="Formato inválido. Envie JPG, PNG ou WEBP")
+
+        media_root = Path(settings.MEDIA_ROOT)
+        target_dir = media_root / "private" / str(conversation_id)
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        ext = os.path.splitext(file.filename)[1].lower() or ".jpg"
+        safe_name = f"{uuid.uuid4().hex}{ext}"
+        abs_path = target_dir / safe_name
+
+        data = file.file.read()
+        if not data:
+            raise HTTPException(status_code=400, detail="Arquivo vazio")
+
+        max_bytes = 5 * 1024 * 1024
+        if len(data) > max_bytes:
+            raise HTTPException(status_code=400, detail="Imagem muito grande. Máximo 5MB")
+
+        abs_path.write_bytes(data)
+        image_url = f"/media/private/{conversation_id}/{safe_name}"
+
+    # 7) cria UMA mensagem só (texto + imagem)
+    # Se não tiver texto, mantém um placeholder leve
+    final_content = txt if txt else "📷 Imagem"
+
+    msg = Message(
+        conversation_id=conversation_id,
+        sender_user_id=user.id,
+        content=final_content,
+        image_url=image_url,
+        reply_to_message_id=reply_to_message_id if reply_to_message_id else None,
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+
+    return PrivateMessageResponse(
+        id=msg.id,
+        conversation_id=msg.conversation_id,
+        sender_user_id=msg.sender_user_id,
+        sender_nome=user.nome,
+        sender_foto_url=user.foto_url,
+        sender_idade=user.idade,
+        sender_cidade=user.cidade,
+        content=msg.content,
+        image_url=getattr(msg, "image_url", None),
+        created_at=str(msg.created_at),
+        reply_to_message_id=msg.reply_to_message_id,
+        reply_preview=reply_preview,
+        reactions=[],
     )

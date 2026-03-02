@@ -3,6 +3,7 @@
 from pydantic import BaseModel, Field
 from app.schemas.chat_reactions import ReactionSummary
 
+
 class ReplyPreview(BaseModel):
     id: int
     sender_nome: str
@@ -21,11 +22,13 @@ class PublicMessageResponse(BaseModel):
     sender_nome: str
     sender_foto_url: str | None = None  # ✅ NOVO
     content: str
+    image_url: str | None = None  # ✅ NOVO (sempre None no chat público)
     created_at: str
 
     reply_to_message_id: int | None = None
     reply_preview: ReplyPreview | None = None
     reactions: list[ReactionSummary] = []
+
 
 class PublicMessagesListResponse(BaseModel):
     conversation_id: int

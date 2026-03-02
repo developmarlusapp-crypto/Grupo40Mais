@@ -72,6 +72,7 @@ def send_public_message(
         sender_user_id=user.id,
         content=content,
         reply_to_message_id=reply_to_id if reply_to_id else None,
+        # ✅ image_url não é usado no público
     )
     db.add(msg)
     db.commit()
@@ -84,6 +85,7 @@ def send_public_message(
         sender_nome=user.nome,
         sender_foto_url=user.foto_url,
         content=msg.content,
+        image_url=getattr(msg, "image_url", None),  # ✅ NOVO (tende a ser None)
         created_at=str(msg.created_at),
         reply_to_message_id=msg.reply_to_message_id,
         reply_preview=reply_preview,
@@ -141,7 +143,6 @@ def list_public_messages(
         .outerjoin(ReplyUser, ReplyUser.id == ReplyMsg.sender_user_id)
         .filter(Message.conversation_id == convo.id)
     )
-    reactions_map = {}
 
     if since_id is not None:
         rows = (
@@ -180,6 +181,7 @@ def list_public_messages(
                 sender_nome=sender_nome,
                 sender_foto_url=foto_url,
                 content=m.content,
+                image_url=getattr(m, "image_url", None),  # ✅ NOVO
                 created_at=str(m.created_at),
                 reply_to_message_id=m.reply_to_message_id,
                 reply_preview=rp,

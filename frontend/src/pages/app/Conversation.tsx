@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowLeft, Send, ShieldOff, ShieldCheck, Flag, CornerUpLeft } from "lucide-react";
+import { ArrowLeft, Send, ShieldOff, ShieldCheck, Flag, CornerUpLeft, Paperclip, X } from "lucide-react"; // ✅ NOVO: Paperclip, X
 import { useAuth } from "@/contexts/AuthContext";
 import SafetyBanner from "@/components/SafetyBanner";
 import { useToast } from "@/hooks/use-toast";
@@ -12,6 +12,8 @@ import { ApiError } from "@/lib/api";
 import {
   listPrivateMessages,
   sendPrivateMessage,
+  sendPrivateMessageMultipart,
+  uploadPrivateImage, // ✅ ADD AQUI
   reactPrivateMessage,
   listPrivateConversations,
   type PrivateMessage as ApiPrivateMessage,
@@ -24,7 +26,6 @@ import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
 import ChatSuggestions from "@/components/ChatSuggestions";
 import MessageReactions from "@/components/MessageReactions";
-
 
 type ReplyPreviewUI = {
   id: string;
@@ -40,10 +41,12 @@ type PrivateMessageUI = {
   text: string;
   timestamp: string;
 
-  // ✅ NOVO
   replyToMessageId?: string | null;
   replyPreview?: ReplyPreviewUI | null;
   reactions?: { emoji: string; count: number; reacted_by_me: boolean }[];
+
+  // ✅ NOVO: imagem
+  imageUrl?: string | null;
 };
 
 const toUi = (m: ApiPrivateMessage): PrivateMessageUI => ({
@@ -58,6 +61,9 @@ const toUi = (m: ApiPrivateMessage): PrivateMessageUI => ({
     ? { id: String(m.reply_preview.id), senderName: m.reply_preview.sender_nome, snippet: m.reply_preview.content_snippet }
     : null,
   reactions: m.reactions || [],
+
+  // ✅ aceita múltiplos nomes possíveis do backend
+  imageUrl: (m as any).image_url || (m as any).media_url || null,
 });
 
 type NavState = {
@@ -77,15 +83,10 @@ const reasons = [
   "Outro",
 ];
 
-// ✅ ajuste fino (altura do menu fixo de baixo + altura do composer)
 const BOTTOM_NAV_PX = 72;
 const COMPOSER_PX = 64;
 const GAP_PX = 12;
-
-// ✅ NOVO: altura do card de resposta (mais bonito e com respiro)
 const REPLY_BAR_PX = 72;
-
-// ✅ fallback de altura do topo (header + banner). A gente mede certinho via ref.
 const TOP_FALLBACK_PX = 132;
 
 const Conversation = () => {
@@ -109,7 +110,6 @@ const Conversation = () => {
 
       const list = [...(m.reactions || [])];
 
-      // ✅ 1) Se eu já reagi com algum emoji diferente, remover primeiro
       const mineIdx = list.findIndex((r) => r.reacted_by_me);
       if (mineIdx !== -1 && list[mineIdx].emoji !== emoji) {
         const cur = list[mineIdx];
@@ -118,7 +118,6 @@ const Conversation = () => {
         else list[mineIdx] = { ...cur, count: nextCount, reacted_by_me: false };
       }
 
-      // ✅ 2) Agora toggle do emoji clicado
       const idx = list.findIndex((r) => r.emoji === emoji);
 
       if (idx === -1) {
@@ -156,9 +155,24 @@ const Conversation = () => {
   const [text, setText] = useState("");
   const [hasSentFirstMessage, setHasSentFirstMessage] = useState(false);
 
-  // ✅ NOVO: reply state
   const [replyingTo, setReplyingTo] = useState<PrivateMessageUI | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // ✅ NOVO: upload state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pendingImage, setPendingImage] = useState<File | null>(null);
+  const [pendingImageUrl, setPendingImageUrl] = useState<string>("");
+  const [isSendingImage, setIsSendingImage] = useState(false);
+
+  useEffect(() => {
+    if (!pendingImage) {
+      setPendingImageUrl("");
+      return;
+    }
+    const url = URL.createObjectURL(pendingImage);
+    setPendingImageUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingImage]);
 
   const [otherUser, setOtherUser] = useState<{
     id: string;
@@ -170,12 +184,12 @@ const Conversation = () => {
 
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
 
-  // denunciar
+  const [imgOpen, setImgOpen] = useState(false);
+  const [imgSrc, setImgSrc] = useState<string>("");
   const [reportOpen, setReportOpen] = useState(false);
   const [reason, setReason] = useState(reasons[0]);
   const [details, setDetails] = useState("");
 
-  // refs do layout (igual ao geral)
   const topRef = useRef<HTMLDivElement>(null);
   const [topPx, setTopPx] = useState(TOP_FALLBACK_PX);
 
@@ -184,17 +198,12 @@ const Conversation = () => {
   const lastIdRef = useRef<number>(0);
 
   const stickToBottomRef = useRef(true);
-
-  // ✅ garante scroll inicial após render (evita voltar pro topo ao reabrir)
   const didInitialScrollRef = useRef(false);
 
-  // ✅ ID do usuário logado normalizado (evita string vs number)
   const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
 
-  // ✅ presence ping (atualiza last_seen_at do logado)
   usePresencePing(60_000);
 
-  // ✅ presence do "outro usuário" (apenas 1 id)
   const { isOnline: isOtherOnline, lastSeenAt: otherLastSeenAt } = usePresence(
     otherUser?.id ? [otherUser.id] : [],
     90_000
@@ -225,7 +234,6 @@ const Conversation = () => {
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
-  // ✅ mede altura real do topo (header + banner)
   useEffect(() => {
     const el = topRef.current;
     if (!el) return;
@@ -253,7 +261,6 @@ const Conversation = () => {
     };
   }, []);
 
-  // ✅ controla stick-to-bottom
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
@@ -268,7 +275,6 @@ const Conversation = () => {
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
-  // carrega outro usuário (via state -> fallback: listPrivateConversations)
   useEffect(() => {
     (async () => {
       const cached = state.otherUserId ? getUserFromCache(state.otherUserId) : null;
@@ -335,7 +341,6 @@ const Conversation = () => {
     state.otherUserCity,
   ]);
 
-  // initial load mensagens + bloqueios
   useEffect(() => {
     (async () => {
       if (!convoIdNum) return;
@@ -370,14 +375,12 @@ const Conversation = () => {
     })();
   }, [convoIdNum, toast]);
 
-  // ✅ scroll inicial só depois do DOM renderizar (e após medir o topo)
   useEffect(() => {
     if (didInitialScrollRef.current) return;
     if (messages.length === 0) return;
     if (!topPx) return;
 
     didInitialScrollRef.current = true;
-
     stickToBottomRef.current = true;
 
     requestAnimationFrame(() => {
@@ -387,7 +390,6 @@ const Conversation = () => {
     });
   }, [messages.length, topPx]);
 
-  // ✅ polling mensagens novas
   useEffect(() => {
     if (!convoIdNum) return;
 
@@ -424,23 +426,65 @@ const Conversation = () => {
     return () => clearInterval(interval);
   }, [convoIdNum]);
 
-  // polling bloqueios
   useEffect(() => {
     loadBlocks();
     const i = setInterval(loadBlocks, 4000);
     return () => clearInterval(i);
   }, []);
 
+  const sendImageOnly = async (file: File) => {
+    if (!convoIdNum) return;
+    setIsSendingImage(true);
+    try {
+      const sent = await uploadPrivateImage(convoIdNum, file);
+      setMessages((prev) => [...prev, toUi(sent)]);
+      setHasSentFirstMessage(true);
+      lastIdRef.current = Math.max(lastIdRef.current, sent.id);
+      stickToBottomRef.current = true;
+      scrollToBottom("smooth");
+      setPendingImage(null);
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Falha ao enviar imagem";
+      toast({ title: msg, variant: "destructive" });
+    } finally {
+      setIsSendingImage(false);
+    }
+  };
+
   const sendMessage = async () => {
-    if (!text.trim() || !user || !convoIdNum) return;
+    if ((!text.trim() && !pendingImage) || !user || !convoIdNum) return;
 
     try {
       const replyId = replyingTo ? Number(replyingTo.id) : null;
 
+      // ✅ Se tem imagem selecionada, manda TUDO JUNTO (1 mensagem só)
+      if (pendingImage) {
+        setIsSendingImage(true);
+
+        const sent = await sendPrivateMessageMultipart(
+          convoIdNum,
+          text.trim() || "",   // pode ser vazio
+          pendingImage,
+          replyId
+        );
+
+        setMessages((prev) => [...prev, toUi(sent)]);
+        setText("");
+        setPendingImage(null);
+        setReplyingTo(null);
+        setHasSentFirstMessage(true);
+        lastIdRef.current = Math.max(lastIdRef.current, sent.id);
+
+        stickToBottomRef.current = true;
+        scrollToBottom("smooth");
+        return;
+      }
+
+      // ✅ Sem imagem: mantém JSON normal
       const sent = await sendPrivateMessage(convoIdNum, text.trim(), replyId);
       setMessages((prev) => [...prev, toUi(sent)]);
       setText("");
-      setReplyingTo(null); // ✅ limpa reply
+      setReplyingTo(null);
       setHasSentFirstMessage(true);
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
@@ -449,6 +493,8 @@ const Conversation = () => {
     } catch (e) {
       const msg = e instanceof ApiError ? e.detail : "Falha ao enviar";
       toast({ title: msg, variant: "destructive" });
+    } finally {
+      setIsSendingImage(false);
     }
   };
 
@@ -507,7 +553,6 @@ const Conversation = () => {
     return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
   };
 
-  // ✅ long press simples (mobile)
   const pressTimer = useRef<number | null>(null);
   const onTouchStartReply = (m: PrivateMessageUI) => {
     if (pressTimer.current) window.clearTimeout(pressTimer.current);
@@ -601,7 +646,7 @@ const Conversation = () => {
           top: topPx,
           left: 0,
           right: 0,
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0) + (pendingImage ? 86 : 0), // ✅ NOVO: espaço do preview
           paddingBottom: GAP_PX,
         }}
       >
@@ -632,7 +677,6 @@ const Conversation = () => {
                         isMe ? "bg-emerald-600 rounded-tr-md" : "bg-[rgb(99,99,147)] rounded-tl-md",
                       ].join(" ")}
                     >
-                      {/* ✅ Reply preview dentro da bolha */}
                       {msg.replyPreview && (
                         <div className="mb-2 rounded-xl bg-black/15 px-3 py-2 border-l-4 border-white/40">
                           <p className="text-[12px] font-extrabold text-white/95">
@@ -642,11 +686,43 @@ const Conversation = () => {
                         </div>
                       )}
 
-                      <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                      {/* ✅ NOVO: render da imagem (se existir) */}
+                      {msg.imageUrl && (
+                        <div className="mb-2">
+                          <button
+                            type="button"
+                            className="block"
+                            onClick={() => {
+                              const src = resolvePhotoUrl(msg.imageUrl) || msg.imageUrl;
+                              setImgSrc(src);
+                              setImgOpen(true);
+                            }}
+                            aria-label="Ampliar imagem"
+                            title="Clique para ampliar"
+                          >
+                            <img
+                              src={resolvePhotoUrl(msg.imageUrl) || msg.imageUrl}
+                              alt="Imagem enviada"
+                              className="max-w-full rounded-xl border border-white/15 cursor-zoom-in"
+                              loading="lazy"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = "none";
+                              }}
+                            />
+                          </button>
+                        </div>
+                      )}
+
+                      {/* texto continua normal */}
+                      {msg.text?.trim() ? (
+                        <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                      ) : null}
+
                       <MessageReactions
                         reactions={msg.reactions || []}
                         onReact={(emoji) => onReactMessage(msg.id, emoji)}
                       />
+
                       <div className="mt-2 flex items-center justify-between gap-3">
                         <button
                           type="button"
@@ -671,11 +747,11 @@ const Conversation = () => {
         <div ref={bottomRef} />
       </div>
 
-      {/* ✅ Reply bar acima do input (layout aprimorado) */}
+      {/* ✅ Reply bar acima do input (igual ao seu) */}
       {replyingTo && (
         <div
           className="fixed left-0 right-0 z-50"
-          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: REPLY_BAR_PX }}
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + (pendingImage ? 86 : 0), height: REPLY_BAR_PX }}
         >
           <div className="h-full px-4 pb-2 flex items-end">
             <div className="max-w-2xl mx-auto w-full">
@@ -707,11 +783,49 @@ const Conversation = () => {
         </div>
       )}
 
-      {/* ✅ Suggestions */}
+      {/* ✅ NOVO: preview de imagem acima do composer */}
+      {pendingImage && (
+        <div
+          className="fixed left-0 right-0 z-50"
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: 86 }}
+        >
+          <div className="h-full px-4 pb-2 flex items-end">
+            <div className="max-w-2xl mx-auto w-full">
+              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-2 flex items-center gap-3">
+                <div className="h-14 w-14 rounded-xl overflow-hidden border bg-muted shrink-0">
+                  {pendingImageUrl ? (
+                    <img src={pendingImageUrl} alt="Preview" className="h-full w-full object-cover" />
+                  ) : null}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold truncate">{pendingImage.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {(pendingImage.size / 1024).toFixed(0)} KB
+                  </p>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-10 w-10 p-0 rounded-full"
+                  onClick={() => setPendingImage(null)}
+                  aria-label="Remover imagem"
+                  title="Remover"
+                >
+                  <X className="h-5 w-5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ✅ Suggestions (mantém igual, só sobe se tiver preview) */}
       <div
         className="fixed left-0 right-0 z-40 bg-background"
         style={{
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0) + (pendingImage ? 86 : 0),
         }}
       >
         <ChatSuggestions
@@ -720,13 +834,49 @@ const Conversation = () => {
           onSelect={(value) => setText(value)}
         />
       </div>
-      {/* ✅ INPUT FIXO */}
+
+      {/* ✅ INPUT FIXO (agora com botão de anexo) */}
       <div
         className="fixed left-0 right-0 z-50 border-t border-border bg-card"
         style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}
       >
         <div className="h-full px-4 py-2 flex items-center">
-          <div className="flex gap-3 max-w-2xl mx-auto w-full">
+          <div className="flex gap-3 max-w-2xl mx-auto w-full items-center">
+            {/* ✅ input file escondido */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0] || null;
+                if (!f) return;
+
+                const maxMb = 8;
+                if (f.size > maxMb * 1024 * 1024) {
+                  toast({ title: `Imagem muito grande (máx ${maxMb}MB)`, variant: "destructive" });
+                  e.currentTarget.value = "";
+                  return;
+                }
+
+                setPendingImage(f);
+                e.currentTarget.value = "";
+              }}
+            />
+
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-[48px] min-w-[48px] px-0"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isSendingImage}
+              title="Enviar imagem (somente no privado)"
+              aria-label="Enviar imagem"
+            >
+              <Paperclip className="h-5 w-5" />
+            </Button>
+
             <Input
               ref={inputRef}
               value={text}
@@ -735,18 +885,26 @@ const Conversation = () => {
               placeholder="Digite sua mensagem..."
               className="min-h-[48px] text-base flex-1"
             />
-            <Button onClick={sendMessage} className="min-h-[48px] min-w-[48px] px-4">
+
+            <Button
+              onClick={sendMessage}
+              className="min-h-[48px] min-w-[48px] px-4"
+              disabled={isSendingImage}
+            >
               <Send className="h-5 w-5" />
             </Button>
           </div>
         </div>
       </div>
 
+      {/* MODAL DENÚNCIA */}
       {reportOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center px-4 pb-4">
           <div className="w-full max-w-md bg-card rounded-2xl border border-border p-4">
             <p className="font-extrabold text-lg mb-2">Denunciar</p>
-            <p className="text-sm text-muted-foreground mb-4">Selecione o motivo e, se quiser, descreva rapidamente.</p>
+            <p className="text-sm text-muted-foreground mb-4">
+              Selecione o motivo e, se quiser, descreva rapidamente.
+            </p>
 
             <div className="flex flex-col gap-2">
               {reasons.map((r) => (
@@ -778,6 +936,34 @@ const Conversation = () => {
                 Enviar
               </Button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL IMAGEM (fora do reportOpen) */}
+      {imgOpen && (
+        <div
+          className="fixed inset-0 z-[999] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setImgOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative max-w-4xl w-full" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="absolute -top-10 right-0 text-white/90 hover:text-white font-extrabold"
+              onClick={() => setImgOpen(false)}
+              aria-label="Fechar"
+              title="Fechar"
+            >
+              Fechar ✕
+            </button>
+
+            <img
+              src={imgSrc}
+              alt="Imagem ampliada"
+              className="w-full max-h-[85vh] object-contain rounded-2xl border border-white/10"
+            />
           </div>
         </div>
       )}

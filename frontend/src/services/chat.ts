@@ -1,11 +1,18 @@
 // PATH: src/services/chat.ts
 
 import { apiFetch } from "@/lib/api";
+import { apiFetchForm } from "@/lib/api"; // ✅ NOVO
 
 export type ReplyPreview = {
     id: number;
     sender_nome: string;
     content_snippet: string;
+};
+
+export type ReactionSummary = {
+    emoji: string;
+    count: number;
+    reacted_by_me: boolean;
 };
 
 export type PublicMessage = {
@@ -21,7 +28,6 @@ export type PublicMessage = {
     content: string;
     created_at: string;
 
-    // ✅ NOVO
     reply_to_message_id?: number | null;
     reply_preview?: ReplyPreview | null;
     reactions?: ReactionSummary[];
@@ -106,6 +112,11 @@ export async function listPrivateConversations() {
     );
 }
 
+/**
+ * ✅ NOVO (flexível):
+ * Alguns backends retornam "image_url", outros "media_url".
+ * Vamos aceitar ambos sem quebrar.
+ */
 export type PrivateMessage = {
     id: number;
     conversation_id: number;
@@ -119,10 +130,13 @@ export type PrivateMessage = {
     content: string;
     created_at: string;
 
-    // ✅ NOVO
     reply_to_message_id?: number | null;
     reply_preview?: ReplyPreview | null;
     reactions?: ReactionSummary[];
+
+    // ✅ imagens (um desses pode existir)
+    image_url?: string | null;
+    media_url?: string | null;
 };
 
 export async function listPrivateMessages(conversationId: number, sinceId?: number, limit = 100) {
@@ -143,6 +157,24 @@ export async function sendPrivateMessage(conversationId: number, content: string
     return apiFetch<PrivateMessage>(`/chat/private/${conversationId}/messages`, {
         method: "POST",
         body: JSON.stringify(body),
+        auth: true,
+    });
+}
+
+/**
+ * ✅ NOVO: upload de imagem no privado (multipart)
+ * Endpoint sugerido:
+ * POST /chat/private/{conversationId}/images
+ * form-data: file=<arquivo>
+ *
+ * Retorno esperado: PrivateMessage (mensagem criada com imagem)
+ */
+export async function uploadPrivateImage(conversationId: number, file: File) {
+    const form = new FormData();
+    form.append("file", file);
+
+    return apiFetchForm<PrivateMessage>(`/chat/private/${conversationId}/images`, form, {
+        method: "POST",
         auth: true,
     });
 }
@@ -168,12 +200,6 @@ export async function listPrivateSuggestions() {
     });
 }
 
-export type ReactionSummary = {
-    emoji: string;
-    count: number;
-    reacted_by_me: boolean;
-};
-
 export async function reactPublicMessage(messageId: number, emoji: string) {
     return apiFetch(`/chat/public/messages/${messageId}/react`, {
         method: "POST",
@@ -186,6 +212,30 @@ export async function reactPrivateMessage(conversationId: number, messageId: num
     return apiFetch(`/chat/private/${conversationId}/messages/${messageId}/react`, {
         method: "POST",
         body: JSON.stringify({ emoji }),
+        auth: true,
+    });
+}
+
+export async function sendPrivateMessageMultipart(
+    conversationId: number,
+    content: string,
+    file?: File | null,
+    replyToMessageId?: number | null
+) {
+    const form = new FormData();
+    form.append("content", content ?? "");
+
+    if (replyToMessageId != null) {
+        form.append("reply_to_message_id", String(replyToMessageId));
+    }
+
+    if (file) {
+        form.append("file", file);
+    }
+
+    // ✅ ideal: usar o MESMO endpoint /messages
+    return apiFetchForm<PrivateMessage>(`/chat/private/${conversationId}/messages-multipart`, form, {
+        method: "POST",
         auth: true,
     });
 }
