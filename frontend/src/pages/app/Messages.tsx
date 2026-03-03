@@ -1,5 +1,5 @@
 // PATH: src/pages/app/Messages.tsx
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -17,7 +17,6 @@ import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
-import AdSlot from "@/components/AdSlot";
 
 type PrivateConversationUI = {
   id: string;
@@ -48,7 +47,14 @@ const Messages = () => {
 
   usePresencePing(60_000);
 
+  // ✅ evita overlap de chamadas
+  const inFlightRef = useRef(false);
+
   const reload = async () => {
+    // ✅ não empilha requests se o intervalo disparar de novo
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+
     try {
       const inv = await listInvites();
       setReceivedInvites(inv.received_pending || []);
@@ -58,13 +64,41 @@ const Messages = () => {
     } catch (e) {
       const msg = e instanceof ApiError ? e.detail : "Erro ao carregar mensagens";
       toast({ title: msg, variant: "destructive" });
+    } finally {
+      inFlightRef.current = false;
     }
   };
 
   useEffect(() => {
-    reload();
-    const i = setInterval(reload, 3000);
-    return () => clearInterval(i);
+    let alive = true;
+
+    async function tick() {
+      if (!alive) return;
+
+      // ✅ se aba não está visível, não faz polling
+      if (document.visibilityState !== "visible") return;
+
+      await reload();
+    }
+
+    // ✅ primeira carga
+    tick();
+
+    // ✅ polling mais leve e profissional
+    const POLL_MS = 10_000;
+    const i = setInterval(tick, POLL_MS);
+
+    // ✅ ao voltar pra aba, faz refresh imediato
+    const onVis = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVis);
+
+    return () => {
+      alive = false;
+      clearInterval(i);
+      document.removeEventListener("visibilitychange", onVis);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -164,9 +198,6 @@ const Messages = () => {
     <div className="px-4 py-6 max-w-md mx-auto pb-28">
       <h2 className="text-xl font-extrabold mb-2">Mensagens</h2>
 
-      {/* ✅ Ads: MESSAGES (Topo) */}
-      <AdSlot placement="APP_MESSAGES_TOP" />
-
       {pendingInvites.length > 0 && (
         <div className="mb-6">
           <h3 className="text-base font-bold text-muted-foreground mb-3">Convites pendentes</h3>
@@ -223,8 +254,6 @@ const Messages = () => {
         </div>
       )}
 
-      {/* ✅ Ads: MESSAGES (Meio) */}
-      <AdSlot placement="APP_MESSAGES_MID" />
 
       {activeConvos.length > 0 ? (
         <div className="flex flex-col gap-3">
@@ -283,8 +312,6 @@ const Messages = () => {
         </div>
       ) : null}
 
-      {/* ✅ Ads: MESSAGES (Final) */}
-      <AdSlot placement="APP_MESSAGES_BOTTOM" />
     </div>
   );
 };
