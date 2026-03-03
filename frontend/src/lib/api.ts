@@ -1,4 +1,5 @@
 // PATH: src/lib/api.ts
+
 export const API_URL = import.meta.env.VITE_API_URL as string;
 
 type ApiErrorPayload = { detail?: string } | string | null;
@@ -46,7 +47,8 @@ export async function apiFetch<T>(
         try {
             const data: ApiErrorPayload = await res.json();
             if (typeof data === "string") detail = data;
-            else if (data && typeof data === "object" && "detail" in data && data.detail) detail = String(data.detail);
+            else if (data && typeof data === "object" && "detail" in data && data.detail)
+                detail = String(data.detail);
         } catch {
             // ignore parse
         }
@@ -66,7 +68,7 @@ export async function apiFetch<T>(
 }
 
 /**
- * ✅ NOVO (SEGURO): fetch para multipart/form-data.
+ * ✅ fetch para multipart/form-data.
  * - NÃO define Content-Type (o browser seta boundary)
  * - Mantém o mesmo padrão de auth/erro do apiFetch
  * - Não altera o apiFetch existente
@@ -101,7 +103,8 @@ export async function apiFetchForm<T>(
         try {
             const data: ApiErrorPayload = await res.json();
             if (typeof data === "string") detail = data;
-            else if (data && typeof data === "object" && "detail" in data && data.detail) detail = String(data.detail);
+            else if (data && typeof data === "object" && "detail" in data && data.detail)
+                detail = String(data.detail);
         } catch {
             // ignore parse
         }

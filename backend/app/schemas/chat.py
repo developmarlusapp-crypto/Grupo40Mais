@@ -20,9 +20,16 @@ class PublicMessageResponse(BaseModel):
     conversation_id: int
     sender_user_id: int
     sender_nome: str
-    sender_foto_url: str | None = None  # ✅ NOVO
+    sender_foto_url: str | None = None
+
     content: str
-    image_url: str | None = None  # ✅ NOVO (sempre None no chat público)
+
+    # mídia
+    image_url: str | None = None
+    message_type: str = "TEXT"
+    audio_url: str | None = None
+    audio_duration_ms: int | None = None
+
     created_at: str
 
     reply_to_message_id: int | None = None

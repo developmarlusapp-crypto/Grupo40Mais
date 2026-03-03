@@ -56,6 +56,21 @@ def _is_allowed_image(filename: str, content_type: str | None) -> bool:
     return ext in {".jpg", ".jpeg", ".png", ".webp"}
 
 
+def _is_allowed_audio(filename: str, content_type: str | None) -> bool:
+    ct = (content_type or "").lower().strip()
+    if ct in {
+        "audio/webm",
+        "audio/ogg",
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/wav",
+        "audio/x-wav",
+    }:
+        return True
+
+    ext = os.path.splitext(filename or "")[1].lower()
+    return ext in {".webm", ".ogg", ".mp3", ".m4a", ".wav"}
+
 @router.post("/invite", response_model=PrivateInviteResponse)
 def create_invite(
     payload: PrivateInviteCreateRequest,
@@ -342,6 +357,7 @@ def send_private_message(
         conversation_id=conversation_id,
         sender_user_id=user.id,
         content=content,
+        message_type="TEXT",
         reply_to_message_id=reply_to_id if reply_to_id else None,
     )
     db.add(msg)
@@ -357,31 +373,35 @@ def send_private_message(
         sender_idade=user.idade,
         sender_cidade=user.cidade,
         content=msg.content,
-        image_url=getattr(msg, "image_url", None),  # ✅ NOVO
+        image_url=getattr(msg, "image_url", None),
+        message_type=getattr(msg, "message_type", "TEXT"),
+        audio_url=getattr(msg, "audio_url", None),
+        audio_duration_ms=getattr(msg, "audio_duration_ms", None),
         created_at=str(msg.created_at),
         reply_to_message_id=msg.reply_to_message_id,
         reply_preview=reply_preview,
+        reactions=[],
     )
 
 
-# ✅✅✅ NOVO ENDPOINT: upload de imagem (somente PV após aceite)
-@router.post("/{conversation_id}/images", response_model=PrivateMessageResponse)
-def upload_private_image(
+@router.post("/{conversation_id}/audios", response_model=PrivateMessageResponse)
+def upload_private_audio(
     conversation_id: int,
     file: UploadFile = File(...),
+    duration_ms: int | None = Form(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
-    # 1) precisa ser participante
+    # 1) participante
     if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
         raise HTTPException(status_code=403, detail="Você não participa desta conversa")
 
-    # 2) conversa precisa ser PRIVATE (garante "após aceitar convite")
+    # 2) conversa PRIVATE
     convo = db.query(Conversation).filter(Conversation.id == conversation_id).first()
     if not convo or convo.type != "PRIVATE":
-        raise HTTPException(status_code=403, detail="Upload de imagem permitido somente em chat privado")
+        raise HTTPException(status_code=403, detail="Upload de áudio permitido somente em chat privado")
 
-    # 3) bloqueio entre participantes
+    # 3) bloqueio
     other_ids = (
         db.query(ConversationParticipant.user_id)
         .filter(
@@ -398,15 +418,15 @@ def upload_private_image(
     if not file or not file.filename:
         raise HTTPException(status_code=400, detail="Arquivo inválido")
 
-    if not _is_allowed_image(file.filename, file.content_type):
-        raise HTTPException(status_code=400, detail="Formato inválido. Envie JPG, PNG ou WEBP")
+    if not _is_allowed_audio(file.filename, file.content_type):
+        raise HTTPException(status_code=400, detail="Formato inválido. Envie WEBM/OGG/MP3/M4A/WAV")
 
-    # 5) salvar em /media/private/<conversation_id>/
+    # 5) salvar em /media/private/<conversation_id>/audio/
     media_root = Path(settings.MEDIA_ROOT)
-    target_dir = media_root / "private" / str(conversation_id)
+    target_dir = media_root / "private" / str(conversation_id) / "audio"
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    ext = os.path.splitext(file.filename)[1].lower() or ".jpg"
+    ext = os.path.splitext(file.filename)[1].lower() or ".webm"
     safe_name = f"{uuid.uuid4().hex}{ext}"
     abs_path = target_dir / safe_name
 
@@ -414,22 +434,21 @@ def upload_private_image(
     if not data:
         raise HTTPException(status_code=400, detail="Arquivo vazio")
 
-    # MVP: limite simples (ex: 5MB)
-    max_bytes = 5 * 1024 * 1024
+    max_bytes = 2 * 1024 * 1024  # 2MB
     if len(data) > max_bytes:
-        raise HTTPException(status_code=400, detail="Imagem muito grande. Máximo 5MB")
+        raise HTTPException(status_code=400, detail="Áudio muito grande. Máximo 2MB")
 
     abs_path.write_bytes(data)
+    audio_url = f"/media/private/{conversation_id}/audio/{safe_name}"
 
-    # URL pública via StaticFiles (/media)
-    image_url = f"/media/private/{conversation_id}/{safe_name}"
-
-    # 6) cria mensagem com placeholder (SEM alterar content NOT NULL)
+    # 6) cria mensagem
     msg = Message(
         conversation_id=conversation_id,
         sender_user_id=user.id,
-        content="📷 Imagem",
-        image_url=image_url,
+        content="🎙 Áudio",
+        message_type="AUDIO",
+        audio_url=audio_url,
+        audio_duration_ms=duration_ms,
         reply_to_message_id=None,
     )
     db.add(msg)
@@ -445,14 +464,16 @@ def upload_private_image(
         sender_idade=user.idade,
         sender_cidade=user.cidade,
         content=msg.content,
-        image_url=msg.image_url,
+        image_url=getattr(msg, "image_url", None),
+        message_type=getattr(msg, "message_type", "AUDIO"),
+        audio_url=getattr(msg, "audio_url", None),
+        audio_duration_ms=getattr(msg, "audio_duration_ms", None),
         created_at=str(msg.created_at),
         reply_to_message_id=msg.reply_to_message_id,
         reply_preview=None,
         reactions=[],
-    )
-
-
+)
+    
 @router.post("/{conversation_id}/messages/{message_id}/react")
 def react_private_message(
     conversation_id: int,
@@ -538,22 +559,25 @@ def list_private_messages(
             )
 
         items.append(
-            PrivateMessageResponse(
-                id=m.id,
-                conversation_id=m.conversation_id,
-                sender_user_id=m.sender_user_id,
-                sender_nome=sender_nome,
-                sender_foto_url=foto_url,
-                sender_idade=idade,
-                sender_cidade=cidade,
-                content=m.content,
-                image_url=getattr(m, "image_url", None),  # ✅ NOVO
-                created_at=str(m.created_at),
-                reply_to_message_id=m.reply_to_message_id,
-                reply_preview=rp,
-                reactions=reactions_map.get(m.id, []),
-            )
+        PrivateMessageResponse(
+            id=m.id,
+            conversation_id=m.conversation_id,
+            sender_user_id=m.sender_user_id,
+            sender_nome=sender_nome,
+            sender_foto_url=foto_url,
+            sender_idade=idade,
+            sender_cidade=cidade,
+            content=m.content,
+            image_url=getattr(m, "image_url", None),
+            message_type=getattr(m, "message_type", "TEXT"),
+            audio_url=getattr(m, "audio_url", None),
+            audio_duration_ms=getattr(m, "audio_duration_ms", None),
+            created_at=str(m.created_at),
+            reply_to_message_id=m.reply_to_message_id,
+            reply_preview=rp,
+            reactions=reactions_map.get(m.id, []),
         )
+    )
 
     return PrivateMessagesListResponse(conversation_id=conversation_id, items=items)
 
@@ -665,6 +689,7 @@ def send_private_message_multipart(
         sender_user_id=user.id,
         content=final_content,
         image_url=image_url,
+        message_type="IMAGE" if image_url else "TEXT",
         reply_to_message_id=reply_to_message_id if reply_to_message_id else None,
     )
     db.add(msg)
@@ -681,6 +706,9 @@ def send_private_message_multipart(
         sender_cidade=user.cidade,
         content=msg.content,
         image_url=getattr(msg, "image_url", None),
+        message_type=getattr(msg, "message_type", "TEXT"),
+        audio_url=getattr(msg, "audio_url", None),
+        audio_duration_ms=getattr(msg, "audio_duration_ms", None),
         created_at=str(msg.created_at),
         reply_to_message_id=msg.reply_to_message_id,
         reply_preview=reply_preview,

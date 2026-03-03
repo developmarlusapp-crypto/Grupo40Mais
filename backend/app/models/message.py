@@ -23,14 +23,12 @@ class Message(Base):
         index=True,
     )
 
-    # ✅ NOVO: reply
     reply_to_message_id: Mapped[int | None] = mapped_column(
         ForeignKey("messages.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
 
-    # relacionamento opcional
     reply_to = relationship(
         "Message",
         remote_side="Message.id",
@@ -38,11 +36,22 @@ class Message(Base):
         lazy="joined",
     )
 
-    # ✅ mantém como está (NÃO muda): texto obrigatório continua
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
-    # ✅ NOVO: imagem (só será usada no PV)
+    # imagem (PV)
     image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    # ✅ NOVO: tipo (TEXT | IMAGE | AUDIO)
+    message_type: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        server_default=text("'TEXT'"),
+        index=True,
+    )
+
+    # ✅ NOVO: áudio
+    audio_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    audio_duration_ms: Mapped[int | None] = mapped_column(nullable=True)
 
     created_at: Mapped[str] = mapped_column(
         DateTime,
@@ -52,5 +61,4 @@ class Message(Base):
     )
 
 
-# Índice otimizado pro polling: buscar por conversation_id e ordenar/filtrar por id
 Index("ix_messages_conversation_id_id", Message.conversation_id, Message.id)

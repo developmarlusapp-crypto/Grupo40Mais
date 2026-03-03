@@ -72,14 +72,18 @@ class PrivateMessageResponse(BaseModel):
     sender_cidade: str | None = None
 
     content: str
-    image_url: str | None = None  # ✅ NOVO
+
+    # mídia
+    image_url: str | None = None
+    message_type: str = "TEXT"
+    audio_url: str | None = None
+    audio_duration_ms: int | None = None
+
     created_at: str
 
-    # ✅ NOVO: reply
     reply_to_message_id: int | None = None
     reply_preview: ReplyPreview | None = None
     reactions: list[ReactionSummary] = []
-
 
 class PrivateMessagesListResponse(BaseModel):
     conversation_id: int

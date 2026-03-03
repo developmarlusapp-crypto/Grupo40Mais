@@ -3,13 +3,19 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Send, ArrowDown, CornerUpLeft } from "lucide-react";
+import { Send, ArrowDown, CornerUpLeft, Mic, Square, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import UserProfileModal from "@/components/UserProfileModal";
 import SafetyBanner from "@/components/SafetyBanner";
 import { useToast } from "@/hooks/use-toast";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
-import { listPublicMessages, sendPublicMessage, reactPublicMessage, type PublicMessage } from "@/services/chat";
+import {
+  listPublicMessages,
+  sendPublicMessage,
+  reactPublicMessage,
+  uploadPublicAudio,
+  type PublicMessage,
+} from "@/services/chat";
 import { blockUser, unblockUser, listBlocks, createReport } from "@/services/moderation";
 import { createInvite } from "@/services/chat";
 import { ApiError } from "@/lib/api";
@@ -36,10 +42,15 @@ type ChatMessageUI = {
   text: string;
   timestamp: string;
 
-  // ✅ NOVO
+  // ✅ REPLY/REACTIONS
   replyToMessageId?: string | null;
   replyPreview?: ReplyPreviewUI | null;
   reactions?: { emoji: string; count: number; reacted_by_me: boolean }[];
+
+  // ✅ NOVO: áudio (igual privado)
+  audioUrl?: string | null;
+  audioDurationMs?: number | null;
+  messageType?: string | null;
 };
 
 function toUi(m: PublicMessage): ChatMessageUI {
@@ -71,9 +82,18 @@ function toUi(m: PublicMessage): ChatMessageUI {
 
     replyToMessageId: m.reply_to_message_id ? String(m.reply_to_message_id) : null,
     replyPreview: m.reply_preview
-      ? { id: String(m.reply_preview.id), senderName: m.reply_preview.sender_nome, snippet: m.reply_preview.content_snippet }
+      ? {
+        id: String(m.reply_preview.id),
+        senderName: m.reply_preview.sender_nome,
+        snippet: m.reply_preview.content_snippet,
+      }
       : null,
     reactions: m.reactions || [],
+
+    // ✅ áudio
+    audioUrl: (m as any).audio_url || null,
+    audioDurationMs: (m as any).audio_duration_ms ?? null,
+    messageType: (m as any).message_type || null,
   };
 }
 
@@ -90,10 +110,10 @@ const BOTTOM_NAV_PX = 72;
 const COMPOSER_PX = 64;
 const GAP_PX = 12;
 
-// ✅ NOVO: altura do card de resposta (mais bonito e com respiro)
+// ✅ altura do card de resposta
 const REPLY_BAR_PX = 72;
 
-// ✅ altura do banner do topo (aprox). A gente mede via ref pra ficar perfeito.
+// ✅ altura do banner do topo
 const TOP_FALLBACK_PX = 72;
 
 const GeneralChat = () => {
@@ -106,7 +126,7 @@ const GeneralChat = () => {
   const [selectedUser, setSelectedUser] = useState<ChatMessageUI | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
 
-  // ✅ NOVO: reply state
+  // ✅ reply state
   const [replyingTo, setReplyingTo] = useState<ChatMessageUI | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -121,16 +141,16 @@ const GeneralChat = () => {
   const stickToBottomRef = useRef(true);
   const [showScrollDown, setShowScrollDown] = useState(false);
 
-  // ✅ garante scroll inicial após render (evita voltar pro topo ao reabrir)
+  // ✅ garante scroll inicial após render
   const didInitialScrollRef = useRef(false);
 
-  // ✅ ID do usuário logado normalizado (evita string vs number)
+  // ✅ ID do usuário logado normalizado
   const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
 
-  // ✅ ping do logado (se o app está aberto, atualiza last_seen_at)
+  // ✅ ping do logado
   usePresencePing(60_000);
 
-  // ✅ IDs visíveis na tela (somente os que aparecem nas mensagens)
+  // ✅ IDs visíveis
   const visibleUserIds = useMemo(() => {
     const s = new Set<number>();
     for (const m of messages) {
@@ -170,17 +190,12 @@ const GeneralChat = () => {
     });
   };
 
-  const applyReactionToggle = (
-    prev: any[],
-    messageId: string,
-    emoji: string
-  ) => {
+  const applyReactionToggle = (prev: any[], messageId: string, emoji: string) => {
     return prev.map((m) => {
       if (m.id !== messageId) return m;
 
       const list = [...(m.reactions || [])];
 
-      // ✅ 1) se eu já reagi com outro emoji, remover ele primeiro
       const mineIdx = list.findIndex((r) => r.reacted_by_me);
       if (mineIdx !== -1 && list[mineIdx].emoji !== emoji) {
         const cur = list[mineIdx];
@@ -189,7 +204,6 @@ const GeneralChat = () => {
         else list[mineIdx] = { ...cur, count: nextCount, reacted_by_me: false };
       }
 
-      // ✅ 2) agora aplica toggle no emoji clicado
       const idx = list.findIndex((r) => r.emoji === emoji);
 
       if (idx === -1) {
@@ -209,17 +223,14 @@ const GeneralChat = () => {
     });
   };
 
-
   const onReactMessage = async (messageId: string, emoji: string) => {
     if (!user) return;
 
-    // optimistic
     setMessages((prev) => applyReactionToggle(prev, messageId, emoji));
 
     try {
       await reactPublicMessage(Number(messageId), emoji);
     } catch (e) {
-      // reverte (toggla de volta)
       setMessages((prev) => applyReactionToggle(prev, messageId, emoji));
       const msg = e instanceof ApiError ? e.detail : "Falha ao reagir";
       toast({ title: msg, variant: "destructive" });
@@ -310,14 +321,13 @@ const GeneralChat = () => {
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
-
       } catch {
         toast({ title: "Erro ao carregar mensagens", variant: "destructive" });
       }
     })();
   }, [toast, user]);
 
-  // ✅ scroll inicial só depois do DOM renderizar as mensagens
+  // ✅ scroll inicial
   useEffect(() => {
     if (didInitialScrollRef.current) return;
     if (messages.length === 0) return;
@@ -336,7 +346,14 @@ const GeneralChat = () => {
 
   // ✅ polling mensagens novas
   useEffect(() => {
-    const interval = setInterval(async () => {
+    let alive = true;
+
+    async function tick() {
+      if (!alive) return;
+
+      // ✅ só faz polling se a aba estiver visível
+      if (document.visibilityState !== "visible") return;
+
       try {
         const since = lastIdRef.current || undefined;
         const res = await listPublicMessages(since, 200);
@@ -352,9 +369,22 @@ const GeneralChat = () => {
       } catch {
         // ignore
       }
-    }, 10_000);
+    }
 
-    return () => clearInterval(interval);
+    tick();
+
+    const interval = setInterval(tick, 10_000);
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVis);
+
+    return () => {
+      alive = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [user]);
 
   // polling bloqueios
@@ -369,7 +399,180 @@ const GeneralChat = () => {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
+  // ============================
+  // ✅ ÁUDIO (igual ao privado)
+  // ============================
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingMs, setRecordingMs] = useState(0);
+  const recordingMsRef = useRef(0);
+  const [isSendingAudio, setIsSendingAudio] = useState(false);
+
+  const [pendingAudio, setPendingAudio] = useState<File | null>(null);
+  const [pendingAudioUrl, setPendingAudioUrl] = useState<string>("");
+  const [pendingAudioMs, setPendingAudioMs] = useState<number>(0);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+  const recTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!pendingAudio) {
+      setPendingAudioUrl("");
+      setPendingAudioMs(0);
+      return;
+    }
+    const url = URL.createObjectURL(pendingAudio);
+    setPendingAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingAudio]);
+
+  const cleanupRecorder = () => {
+    try {
+      if (recTimerRef.current) {
+        window.clearInterval(recTimerRef.current);
+        recTimerRef.current = null;
+      }
+      setRecordingMs(0);
+      recordingMsRef.current = 0;
+    } catch {
+      // ignore
+    }
+
+    try {
+      mediaStreamRef.current?.getTracks()?.forEach((t) => t.stop());
+    } catch {
+      // ignore
+    }
+
+    mediaRecorderRef.current = null;
+    mediaStreamRef.current = null;
+    chunksRef.current = [];
+    setIsRecording(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      cleanupRecorder();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const startRecording = async () => {
+    if (isSendingAudio) return;
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast({ title: "Seu navegador não suporta gravação de áudio.", variant: "destructive" });
+      return;
+    }
+
+    if (pendingAudio) {
+      toast({ title: "Envie ou cancele o áudio pendente antes de gravar outro.", variant: "destructive" });
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      mediaRecorderRef.current = recorder;
+      chunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        chunksRef.current = [];
+
+        if (!blob || blob.size < 800) {
+          cleanupRecorder();
+          return;
+        }
+
+        const file = new File([blob], `audio_${Date.now()}.webm`, { type: "audio/webm" });
+
+        setPendingAudio(file);
+        setPendingAudioMs(recordingMsRef.current);
+
+        cleanupRecorder();
+      };
+
+      recorder.start();
+      setIsRecording(true);
+      setRecordingMs(0);
+      recordingMsRef.current = 0;
+
+      recTimerRef.current = window.setInterval(() => {
+        setRecordingMs((ms) => {
+          const next = ms + 250;
+          recordingMsRef.current = next;
+          return next;
+        });
+      }, 250);
+    } catch {
+      toast({ title: "Permissão do microfone negada.", variant: "destructive" });
+      cleanupRecorder();
+    }
+  };
+
+  const stopRecording = () => {
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      } else {
+        cleanupRecorder();
+      }
+    } catch {
+      cleanupRecorder();
+    }
+  };
+
+  const formatDuration = (ms?: number | null) => {
+    if (!ms || ms <= 0) return null;
+    const totalSec = Math.round(ms / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  };
+
+  const sendPendingAudio = async () => {
+    if (!pendingAudio || !user) return;
+
+    setIsSendingAudio(true);
+    try {
+      const sent = await uploadPublicAudio(pendingAudio, pendingAudioMs);
+      const ui = toUi(sent);
+
+      ui.userAge = user.age;
+      ui.userCity = user.city;
+      ui.userPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
+      ui.userName = user.name;
+
+      setMessages((prev) => mergeAppendUniqueTrim(prev, [ui]));
+      setHasSentFirstMessage(true);
+      lastIdRef.current = Math.max(lastIdRef.current, sent.id);
+
+      setPendingAudio(null);
+
+      stickToBottomRef.current = true;
+      setShowScrollDown(false);
+      scrollToBottom("smooth");
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Falha ao enviar áudio";
+      toast({ title: msg, variant: "destructive" });
+    } finally {
+      setIsSendingAudio(false);
+    }
+  };
+
+  // ✅ altura dinâmica do preview (igual privado)
+  const previewPx = pendingAudio ? 140 : 0;
+
   const sendMessage = async () => {
+    if (isRecording || isSendingAudio) return;
     if (!text.trim() || !user) return;
 
     try {
@@ -385,7 +588,7 @@ const GeneralChat = () => {
 
       setMessages((prev) => mergeAppendUniqueTrim(prev, [ui]));
       setText("");
-      setReplyingTo(null); // ✅ limpa reply
+      setReplyingTo(null);
       setHasSentFirstMessage(true);
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
@@ -449,7 +652,7 @@ const GeneralChat = () => {
           top: topPx,
           left: 0,
           right: 0,
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0) + previewPx,
           paddingBottom: GAP_PX,
         }}
       >
@@ -518,7 +721,32 @@ const GeneralChat = () => {
                         </div>
                       )}
 
-                      <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                      {/* ✅ NOVO: render do áudio (se existir) */}
+                      {msg.audioUrl && (
+                        <div className="mb-2">
+                          <div className="rounded-xl bg-black/10 border border-white/15 px-3 py-2">
+                            <div className="flex items-center justify-between gap-3 mb-1">
+                              <p className="text-[12px] font-extrabold text-white/90">🎙 Áudio</p>
+
+                              {formatDuration(msg.audioDurationMs) && (
+                                <p className="text-[12px] font-bold text-white/75">
+                                  {formatDuration(msg.audioDurationMs)}
+                                </p>
+                              )}
+                            </div>
+
+                            <audio
+                              controls
+                              preload="metadata"
+                              src={resolvePhotoUrl(msg.audioUrl) || msg.audioUrl}
+                              className="w-full min-w-[220px] max-w-[520px]"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* texto */}
+                      {msg.text?.trim() ? <p className="whitespace-pre-wrap break-words">{msg.text}</p> : null}
 
                       <MessageReactions
                         reactions={msg.reactions || []}
@@ -557,7 +785,9 @@ const GeneralChat = () => {
               scrollToBottom("smooth");
             }}
             className="fixed z-50 left-1/2 -translate-x-1/2"
-            style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10 + (replyingTo ? REPLY_BAR_PX : 0) }}
+            style={{
+              bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10 + (replyingTo ? REPLY_BAR_PX : 0) + previewPx,
+            }}
             aria-label="Ir para a mensagem mais recente"
           >
             <div className="rounded-full shadow-lg border bg-background px-3 py-2 flex items-center gap-2">
@@ -568,11 +798,11 @@ const GeneralChat = () => {
         )}
       </div>
 
-      {/* ✅ Reply bar acima do input (layout aprimorado) */}
+      {/* ✅ Reply bar acima do input */}
       {replyingTo && (
         <div
           className="fixed left-0 right-0 z-50"
-          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: REPLY_BAR_PX }}
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + previewPx, height: REPLY_BAR_PX }}
         >
           <div className="h-full px-4 pb-2 flex items-end">
             <div className="max-w-2xl mx-auto w-full">
@@ -595,7 +825,7 @@ const GeneralChat = () => {
                     aria-label="Cancelar resposta"
                     title="Cancelar"
                   >
-                    X
+                    <X className="h-5 w-5" />
                   </Button>
                 </div>
               </div>
@@ -603,36 +833,105 @@ const GeneralChat = () => {
           </div>
         </div>
       )}
+
+      {/* ✅ NOVO: preview de áudio antes de enviar */}
+      {pendingAudio && (
+        <div
+          className="fixed left-0 right-0 z-50"
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: 140 }}
+        >
+          <div className="h-full px-4 pb-2 flex items-end">
+            <div className="max-w-2xl mx-auto w-full">
+              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <div className="w-full sm:w-auto sm:min-w-[140px]">
+                  <p className="text-xs font-extrabold mb-1">🎙️ Áudio pronto</p>
+                  <p className="text-[11px] text-muted-foreground">{formatDuration(pendingAudioMs) || "—"}</p>
+                </div>
+
+                <div className="w-full sm:flex-1 sm:min-w-0">
+                  {pendingAudioUrl ? (
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={pendingAudioUrl}
+                      className="w-full sm:min-w-[220px] sm:max-w-[520px]"
+                    />
+                  ) : null}
+                </div>
+
+                <div className="w-full flex gap-2 sm:w-auto sm:ml-auto">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10 flex-1 sm:flex-none"
+                    onClick={() => setPendingAudio(null)}
+                    disabled={isSendingAudio}
+                    title="Cancelar"
+                  >
+                    Cancelar
+                  </Button>
+
+                  <Button
+                    type="button"
+                    className="h-10 flex-1 sm:flex-none"
+                    onClick={sendPendingAudio}
+                    disabled={isSendingAudio}
+                    title="Enviar áudio"
+                  >
+                    Enviar
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ✅ Suggestions */}
       <div
         className="fixed left-0 right-0 z-40 bg-background"
         style={{
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0),
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0) + previewPx,
         }}
       >
-        <ChatSuggestions
-          type="public"
-          hasSentFirstMessage={hasSentFirstMessage}
-          onSelect={(value) => setText(value)}
-        />
+        <ChatSuggestions type="public" hasSentFirstMessage={hasSentFirstMessage} onSelect={(value) => setText(value)} />
       </div>
+
       {/* ✅ INPUT FIXO */}
-      <div
-        className="fixed left-0 right-0 z-50 border-t border-border bg-card"
-        style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}
-      >
+      <div className="fixed left-0 right-0 z-50 border-t border-border bg-card" style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}>
         <div className="h-full px-4 py-2 flex items-center">
-          <div className="flex gap-3 max-w-2xl mx-auto w-full">
+          <div className="flex gap-3 max-w-2xl mx-auto w-full items-center">
             <Input
               ref={inputRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-              placeholder="Digite sua mensagem..."
+              onKeyDown={(e) => e.key === "Enter" && !isRecording && sendMessage()}
+              placeholder={isRecording ? "Gravando... (aperte ■ para parar)" : "Digite sua mensagem..."}
               className="min-h-[48px] text-base flex-1"
+              disabled={isSendingAudio || isRecording || !!pendingAudio}
             />
-            <Button onClick={sendMessage} className="min-h-[48px] min-w-[48px] px-4">
+
+            <Button
+              onClick={sendMessage}
+              className="min-h-[48px] min-w-[48px] px-4"
+              disabled={isSendingAudio || isRecording || !!pendingAudio || !text.trim()}
+              title="Enviar"
+              aria-label="Enviar"
+            >
               <Send className="h-5 w-5" />
+            </Button>
+
+            {/* 🎙️ Áudio (lado direito) */}
+            <Button
+              type="button"
+              variant={isRecording ? "destructive" : "outline"}
+              className="min-h-[48px] min-w-[48px] px-0"
+              onClick={() => (isRecording ? stopRecording() : startRecording())}
+              disabled={isSendingAudio || !!pendingAudio}
+              title={isRecording ? "Parar e preparar áudio" : "Gravar áudio"}
+              aria-label={isRecording ? "Parar gravação" : "Gravar áudio"}
+            >
+              {isRecording ? <Square className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
             </Button>
           </div>
         </div>
