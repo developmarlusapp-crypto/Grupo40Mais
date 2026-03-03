@@ -27,6 +27,7 @@ import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
 import ChatSuggestions from "@/components/ChatSuggestions";
 import MessageReactions from "@/components/MessageReactions";
+import EmojiPicker from "@/components/EmojiPicker";
 
 type ReplyPreviewUI = {
   id: string;
@@ -100,6 +101,7 @@ const Conversation = () => {
 
   const { user } = useAuth();
   const { toast } = useToast();
+  const [emojiOpen, setEmojiOpen] = useState(false);
 
   const convoIdNum = Number(conversationId || 0);
 
@@ -204,14 +206,6 @@ const Conversation = () => {
     return () => URL.revokeObjectURL(url);
   }, [pendingAudio]);
 
-  // ✅ NOVO: garante que o microfone e timers sejam encerrados ao sair da tela
-  useEffect(() => {
-    return () => {
-      cleanupRecorder();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const [otherUser, setOtherUser] = useState<{
     id: string;
     name: string;
@@ -275,6 +269,7 @@ const Conversation = () => {
   const startReply = (m: PrivateMessageUI) => {
     setReplyingTo(m);
     requestAnimationFrame(() => inputRef.current?.focus());
+    setEmojiOpen(false);
   };
 
   useEffect(() => {
@@ -523,6 +518,14 @@ const Conversation = () => {
     setIsRecording(false);
   };
 
+  // ✅ NOVO: garante que o microfone e timers sejam encerrados ao sair da tela
+  useEffect(() => {
+    return () => {
+      cleanupRecorder();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const startRecording = async () => {
     if (isSendingImage || isSendingAudio) return;
 
@@ -587,6 +590,7 @@ const Conversation = () => {
         const file = new File([blob], `audio_${Date.now()}.${ext}`, { type: finalType });
 
         setPendingAudio(file);
+        setEmojiOpen(false);
         setPendingAudioMs(recordingMsRef.current);
 
         cleanupRecorder();
@@ -653,6 +657,7 @@ const Conversation = () => {
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
       setPendingAudio(null);
+      setEmojiOpen(false);
       stickToBottomRef.current = true;
       scrollToBottom("smooth");
     } catch (e) {
@@ -661,6 +666,27 @@ const Conversation = () => {
     } finally {
       setIsSendingAudio(false);
     }
+  };
+
+  const insertEmojiAtCursor = (emoji: string) => {
+    const el = inputRef.current;
+
+    if (!el) {
+      setText((t) => t + emoji);
+      return;
+    }
+
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    setText(next);
+
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
   };
 
   const sendMessage = async () => {
@@ -685,6 +711,7 @@ const Conversation = () => {
         setText("");
         setPendingImage(null);
         setReplyingTo(null);
+        setEmojiOpen(false);
         setHasSentFirstMessage(true);
         lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
@@ -698,6 +725,7 @@ const Conversation = () => {
       setMessages((prev) => [...prev, toUi(sent)]);
       setText("");
       setReplyingTo(null);
+      setEmojiOpen(false);
       setHasSentFirstMessage(true);
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
@@ -1174,6 +1202,7 @@ const Conversation = () => {
                 }
 
                 setPendingImage(f);
+                setEmojiOpen(false);
                 e.currentTarget.value = "";
               }}
             />
@@ -1192,15 +1221,26 @@ const Conversation = () => {
             </Button>
 
             {/* 📝 Texto */}
-            <Input
-              ref={inputRef}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !isRecording && sendMessage()}
-              placeholder={isRecording ? "Gravando... (aperte ■ para parar e enviar)" : "Digite sua mensagem..."}
-              className="min-h-[48px] text-base flex-1"
-              disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio}
-            />
+            <div className="relative flex-1">
+              <EmojiPicker
+                disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio || !!pendingImage}
+                open={emojiOpen}
+                onOpenChange={setEmojiOpen}
+                onPick={(emoji) => insertEmojiAtCursor(emoji)}
+              />
+
+              <Input
+                ref={inputRef}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !isRecording) sendMessage();
+                }}
+                placeholder={isRecording ? "Gravando... (aperte ■ para parar e enviar)" : "Digite sua mensagem..."}
+                className="min-h-[48px] text-base w-full pl-12"
+                disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio || !!pendingImage}
+              />
+            </div>
 
             {/* ➤ Enviar (fica à esquerda do áudio) */}
             <Button

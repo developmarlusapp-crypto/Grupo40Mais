@@ -25,6 +25,7 @@ import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
 import ChatSuggestions from "@/components/ChatSuggestions";
 import MessageReactions from "@/components/MessageReactions";
+import EmojiPicker from "@/components/EmojiPicker";
 
 type ReplyPreviewUI = {
   id: string;
@@ -119,6 +120,8 @@ const TOP_FALLBACK_PX = 72;
 const GeneralChat = () => {
   const { user } = useAuth();
   const { toast } = useToast();
+
+  const [emojiOpen, setEmojiOpen] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessageUI[]>([]);
   const [text, setText] = useState("");
@@ -600,6 +603,26 @@ const GeneralChat = () => {
   // ✅ altura dinâmica do preview (igual privado)
   const previewPx = pendingAudio ? 140 : 0;
 
+  const insertEmojiAtCursor = (emoji: string) => {
+    const el = inputRef.current;
+    if (!el) {
+      setText((t) => t + emoji);
+      return;
+    }
+
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    setText(next);
+
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
   const sendMessage = async () => {
     if (isRecording || isSendingAudio) return;
     if (!text.trim() || !user) return;
@@ -618,6 +641,7 @@ const GeneralChat = () => {
       setMessages((prev) => mergeAppendUniqueTrim(prev, [ui]));
       setText("");
       setReplyingTo(null);
+      setEmojiOpen(false);
       setHasSentFirstMessage(true);
       localStorage.setItem(`g40_sent_public_${myId}`, "1");
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
@@ -931,15 +955,24 @@ const GeneralChat = () => {
       <div className="fixed left-0 right-0 z-50 border-t border-border bg-card" style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}>
         <div className="h-full px-4 py-2 flex items-center">
           <div className="flex gap-3 max-w-2xl mx-auto w-full items-center">
-            <Input
-              ref={inputRef}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !isRecording && sendMessage()}
-              placeholder={isRecording ? "Gravando... (aperte ■ para parar)" : "Digite sua mensagem..."}
-              className="min-h-[48px] text-base flex-1"
-              disabled={isSendingAudio || isRecording || !!pendingAudio}
-            />
+            <div className="relative flex-1">
+              <EmojiPicker
+                disabled={isSendingAudio || isRecording || !!pendingAudio}
+                open={emojiOpen}
+                onOpenChange={setEmojiOpen}
+                onPick={(emoji) => insertEmojiAtCursor(emoji)}
+              />
+
+              <Input
+                ref={inputRef}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && !isRecording && sendMessage()}
+                placeholder={isRecording ? "Gravando... (aperte ■ para parar)" : "Digite sua mensagem..."}
+                className="min-h-[48px] text-base w-full pl-12"
+                disabled={isSendingAudio || isRecording || !!pendingAudio}
+              />
+            </div>
 
             <Button
               onClick={sendMessage}
