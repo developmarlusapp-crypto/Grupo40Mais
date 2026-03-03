@@ -7,6 +7,9 @@ import { useEffect, useMemo } from "react";
 import NewUserBanner from "@/components/NewUserBanner";
 import { useLatestUserBanner } from "@/hooks/useLatestUserBanner";
 
+// ✅ NOVO
+import RequireEmailModal from "@/components/RequireEmailModal";
+
 const AppLayout = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -19,6 +22,9 @@ const AppLayout = () => {
   }, [user, navigate]);
 
   if (!user) return null;
+
+  // ✅ Detecta se precisa obrigar email
+  const mustFillEmail = !((user?.email || "").trim());
 
   const navItems = [
     { path: "/app", icon: Home, label: "Início" },
@@ -35,30 +41,35 @@ const AppLayout = () => {
   const isChatScreen = useMemo(() => {
     const p = location.pathname || "";
     if (p.startsWith("/app/chat-geral")) return true;
-    // conversa privada: /app/messages/:id
     if (/^\/app\/messages\/[^/]+$/.test(p)) return true;
     return false;
   }, [location.pathname]);
 
   /**
-   * ✅ Offsets:
-   * - Padrão antigo: 84px (fica acima do nav e mantém a UI igual)
-   * - Chat: sobe acima do nav + composer + gap (mesmos números usados nos chats)
+   * Offsets do banner
    */
   const BOTTOM_NAV_PX = 72;
   const COMPOSER_PX = 64;
   const GAP_PX = 12;
 
   const defaultOffset = 84;
-  const chatOffset = BOTTOM_NAV_PX + COMPOSER_PX + GAP_PX; // 148
+  const chatOffset = BOTTOM_NAV_PX + COMPOSER_PX + GAP_PX;
 
   const bannerOffset = isChatScreen ? chatOffset : defaultOffset;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      {/* ✅ Tarja "Novo registro" global (persiste enquanto navega)
-          ✅ Agora com offset dinâmico pra não ficar atrás do input no chat */}
-      <NewUserBanner user={latest} open={open} onClose={close} bottomOffsetPx={bannerOffset} />
+
+      {/* ✅ Banner global */}
+      <NewUserBanner
+        user={latest}
+        open={open}
+        onClose={close}
+        bottomOffsetPx={bannerOffset}
+      />
+
+      {/* ✅ Modal obrigatório de e-mail */}
+      <RequireEmailModal open={mustFillEmail} />
 
       <main className="flex-1 overflow-hidden">
         <Outlet />
@@ -70,7 +81,9 @@ const AppLayout = () => {
             <button
               key={item.path}
               onClick={() => navigate(item.path)}
-              className={`flex-1 flex flex-col items-center justify-center py-3 min-h-[56px] gap-1 transition-colors ${isActive(item.path) ? "text-primary font-bold" : "text-muted-foreground"
+              className={`flex-1 flex flex-col items-center justify-center py-3 min-h-[56px] gap-1 transition-colors ${isActive(item.path)
+                ? "text-primary font-bold"
+                : "text-muted-foreground"
                 }`}
             >
               <item.icon className="h-6 w-6" />

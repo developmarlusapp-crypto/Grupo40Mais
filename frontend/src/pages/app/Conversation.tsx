@@ -391,10 +391,13 @@ const Conversation = () => {
         await loadBlocks();
 
         const res = await listPrivateMessages(convoIdNum, undefined, 100);
-        setMessages(res.items.map(toUi));
-        if (res.items.length > 0) {
-          setHasSentFirstMessage(true);
-        }
+        const ui = res.items.map(toUi);
+        setMessages(ui);
+
+        // ✅ só conta como "primeira mensagem enviada" se EU já mandei algo nessa conversa
+        const iSentAlready =
+          !!myId && ui.some((m) => m.senderId === myId && (!!m.text?.trim() || !!m.imageUrl || !!m.audioUrl));
+        setHasSentFirstMessage(iSentAlready);
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
@@ -416,7 +419,7 @@ const Conversation = () => {
         toast({ title: "Conversa não encontrada ou sem acesso.", variant: "destructive" });
       }
     })();
-  }, [convoIdNum, toast]);
+  }, [convoIdNum, toast, myId]);
 
   useEffect(() => {
     if (didInitialScrollRef.current) return;
@@ -449,7 +452,11 @@ const Conversation = () => {
         const res = await listPrivateMessages(convoIdNum, since, 200);
         if (!res.items.length) return;
 
-        setMessages((prev) => [...prev, ...res.items.map(toUi)]);
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const add = res.items.map(toUi).filter((m) => !seen.has(m.id));
+          return add.length ? [...prev, ...add] : prev;
+        });
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), lastIdRef.current);
         lastIdRef.current = maxId;
@@ -495,6 +502,7 @@ const Conversation = () => {
         recTimerRef.current = null;
       }
       setRecordingMs(0);
+      recordingMsRef.current = 0;
     } catch {
       // ignore
     }
@@ -518,6 +526,16 @@ const Conversation = () => {
   const startRecording = async () => {
     if (isSendingImage || isSendingAudio) return;
 
+    // ✅ AQUI (logo no começo)
+    if (typeof MediaRecorder === "undefined") {
+      toast({
+        title: "Seu navegador não suporta gravação de áudio aqui (Safari/iPhone).",
+        variant: "destructive",
+      });
+      return;
+    }
+
+
     if (!navigator.mediaDevices?.getUserMedia) {
       toast({ title: "Seu navegador não suporta gravação de áudio.", variant: "destructive" });
       return;
@@ -540,7 +558,13 @@ const Conversation = () => {
       mediaStreamRef.current = stream;
 
       // tenta webm (chrome/edge), se der ruim o catch pega
-      const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "";
+
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
 
@@ -549,27 +573,29 @@ const Conversation = () => {
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const finalType = mime || "audio/webm";
+
+        const blob = new Blob(chunksRef.current, { type: finalType });
         chunksRef.current = [];
 
-        // evita preview vazio
         if (!blob || blob.size < 800) {
           cleanupRecorder();
           return;
         }
 
-        const file = new File([blob], `audio_${Date.now()}.webm`, { type: "audio/webm" });
+        const ext = finalType.includes("webm") ? "webm" : "audio";
+        const file = new File([blob], `audio_${Date.now()}.${ext}`, { type: finalType });
 
-        // vira "pendente" (preview) em vez de enviar
         setPendingAudio(file);
         setPendingAudioMs(recordingMsRef.current);
 
-        cleanupRecorder(); // encerra mic/timer e sai do modo gravando
+        cleanupRecorder();
       };
 
       recorder.start();
       setIsRecording(true);
       setRecordingMs(0);
+      recordingMsRef.current = 0;
 
       recTimerRef.current = window.setInterval(() => {
         setRecordingMs((ms) => {
@@ -1000,7 +1026,7 @@ const Conversation = () => {
                     aria-label="Cancelar resposta"
                     title="Cancelar"
                   >
-                    X
+                    <X className="h-5 w-5" />
                   </Button>
                 </div>
               </div>
@@ -1113,11 +1139,13 @@ const Conversation = () => {
             previewPx,
         }}
       >
-        <ChatSuggestions
-          type="private"
-          hasSentFirstMessage={hasSentFirstMessage}
-          onSelect={(value) => setText(value)}
-        />
+        {!pendingAudio && !pendingImage && (
+          <ChatSuggestions
+            type="private"
+            hasSentFirstMessage={hasSentFirstMessage}
+            onSelect={(value) => setText(value)}
+          />
+        )}
       </div>
 
       {/* ✅ INPUT FIXO (anexo + input + enviar + áudio) */}

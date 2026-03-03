@@ -147,6 +147,12 @@ const GeneralChat = () => {
   // ✅ ID do usuário logado normalizado
   const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
 
+  useEffect(() => {
+    if (!myId) return;
+    const saved = localStorage.getItem(`g40_sent_public_${myId}`) === "1";
+    if (saved) setHasSentFirstMessage(true);
+  }, [myId]);
+
   // ✅ ping do logado
   usePresencePing(60_000);
 
@@ -306,6 +312,8 @@ const GeneralChat = () => {
 
   // ✅ initial load
   useEffect(() => {
+    if (!user || !myId) return;
+
     (async () => {
       try {
         await loadBlocks();
@@ -315,9 +323,12 @@ const GeneralChat = () => {
         const ui = uiAll.length > MAX_MESSAGES ? uiAll.slice(uiAll.length - MAX_MESSAGES) : uiAll;
 
         setMessages(ui);
-        if (ui.length > 0) {
-          setHasSentFirstMessage(true);
-        }
+
+        // ✅ só marca como "já enviei" se existir mensagem do usuário logado
+        const iSentAlready = ui.some((m) => m.userId === myId && (!!m.text?.trim() || !!m.audioUrl));
+        setHasSentFirstMessage(iSentAlready);
+
+        if (iSentAlready) localStorage.setItem(`g40_sent_public_${myId}`, "1");
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
         lastIdRef.current = maxId;
@@ -325,7 +336,7 @@ const GeneralChat = () => {
         toast({ title: "Erro ao carregar mensagens", variant: "destructive" });
       }
     })();
-  }, [toast, user]);
+  }, [toast, user, myId]);
 
   // ✅ scroll inicial
   useEffect(() => {
@@ -461,6 +472,14 @@ const GeneralChat = () => {
   const startRecording = async () => {
     if (isSendingAudio) return;
 
+    if (!(window as any).MediaRecorder) {
+      toast({
+        title: "Seu navegador não suporta gravação de áudio aqui (Safari/iPhone).",
+        variant: "destructive",
+      });
+      return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia) {
       toast({ title: "Seu navegador não suporta gravação de áudio.", variant: "destructive" });
       return;
@@ -475,7 +494,14 @@ const GeneralChat = () => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
-      const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      const canCheck = typeof MediaRecorder !== "undefined" && typeof MediaRecorder.isTypeSupported === "function";
+      const mime = canCheck && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : canCheck && MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "";
+
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
 
@@ -484,7 +510,8 @@ const GeneralChat = () => {
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const finalType = mime || "audio/webm";
+        const blob = new Blob(chunksRef.current, { type: finalType });
         chunksRef.current = [];
 
         if (!blob || blob.size < 800) {
@@ -492,7 +519,8 @@ const GeneralChat = () => {
           return;
         }
 
-        const file = new File([blob], `audio_${Date.now()}.webm`, { type: "audio/webm" });
+        const ext = finalType.includes("webm") ? "webm" : "bin";
+        const file = new File([blob], `audio_${Date.now()}.${ext}`, { type: finalType });
 
         setPendingAudio(file);
         setPendingAudioMs(recordingMsRef.current);
@@ -553,6 +581,7 @@ const GeneralChat = () => {
 
       setMessages((prev) => mergeAppendUniqueTrim(prev, [ui]));
       setHasSentFirstMessage(true);
+      localStorage.setItem(`g40_sent_public_${myId}`, "1");
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
       setPendingAudio(null);
@@ -590,6 +619,7 @@ const GeneralChat = () => {
       setText("");
       setReplyingTo(null);
       setHasSentFirstMessage(true);
+      localStorage.setItem(`g40_sent_public_${myId}`, "1");
       lastIdRef.current = Math.max(lastIdRef.current, sent.id);
 
       stickToBottomRef.current = true;
