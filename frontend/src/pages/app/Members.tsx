@@ -65,6 +65,7 @@ export default function Members() {
         queryKey,
         queryFn: () => browseMembers({ genero: gender, limit, offset }),
         staleTime: 15_000,
+        placeholderData: (prev) => prev,
     });
 
     const rawItems = data?.items ?? [];
@@ -78,11 +79,12 @@ export default function Members() {
 
     const page = Math.floor(offset / limit) + 1;
     const totalPages = Math.max(1, Math.ceil(total / limit));
-    const canPrev = offset > 0 && !isFetching;
-    const canNext = hasMore && !isFetching;
-
     const visibleIds = useMemo(() => items.map((u) => u.id), [items]);
     const { isOnline } = usePresence(visibleIds, 90_000);
+
+    const isPageTransitioning = isFetching || isFetchingInvites;
+    const canPrev = offset > 0 && !isPageTransitioning;
+    const canNext = hasMore && !isPageTransitioning;
 
     const selectedIsBlocked = useMemo(() => {
         if (!selectedMember) return false;
@@ -103,6 +105,16 @@ export default function Members() {
             // silencioso
         }
     }
+
+    const goNextPage = () => {
+        if (isPageTransitioning || !hasMore) return;
+        setOffset((v) => v + limit);
+    };
+
+    const goPrevPage = () => {
+        if (isPageTransitioning || offset === 0) return;
+        setOffset((v) => Math.max(0, v - limit));
+    };
 
     async function onInvite(userId: number) {
         setHiddenIds((prev) => {
@@ -214,11 +226,14 @@ export default function Members() {
                     <div className="flex items-center gap-3">
                         <button
                             type="button"
-                            onClick={() => refetch()}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 transition"
+                            onClick={() => {
+                                if (isPageTransitioning) return;
+                                refetch();
+                            }}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 transition disabled:opacity-50"
                             aria-label="Atualizar membros"
                             title="Atualizar membros"
-                            disabled={isFetching}
+                            disabled={isPageTransitioning}
                         >
                             <Search className="h-5 w-5" />
                         </button>
@@ -231,11 +246,13 @@ export default function Members() {
                         <button
                             type="button"
                             onClick={() => {
+                                if (isPageTransitioning) return;
                                 setGender("MASCULINO");
                                 setOffset(0);
                             }}
+                            disabled={isPageTransitioning}
                             className={[
-                                "h-11 rounded-2xl border text-sm font-semibold transition",
+                                "h-11 rounded-2xl border text-sm font-semibold transition disabled:opacity-50",
                                 gender === "MASCULINO"
                                     ? "border-[#356548] bg-[#356548] text-white"
                                     : "border-border bg-card text-foreground",
@@ -247,11 +264,13 @@ export default function Members() {
                         <button
                             type="button"
                             onClick={() => {
+                                if (isPageTransitioning) return;
                                 setGender("FEMININO");
                                 setOffset(0);
                             }}
+                            disabled={isPageTransitioning}
                             className={[
-                                "h-11 rounded-2xl border text-sm font-semibold transition",
+                                "h-11 rounded-2xl border text-sm font-semibold transition disabled:opacity-50",
                                 gender === "FEMININO"
                                     ? "border-[#356548] bg-[#356548] text-white"
                                     : "border-border bg-card text-foreground",
@@ -280,12 +299,15 @@ export default function Members() {
                             </p>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-3 gap-3">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                             {items.map((u) => (
                                 <button
                                     key={u.id}
                                     type="button"
+                                    disabled={isPageTransitioning}
                                     onClick={async () => {
+                                        if (isPageTransitioning) return;
+
                                         await loadBlocks();
                                         setSelectedMember({
                                             id: String(u.id),
@@ -295,7 +317,10 @@ export default function Members() {
                                             photo: avatarUrl(u),
                                         });
                                     }}
-                                    className="rounded-2xl border border-border bg-card px-3 py-4 shadow-sm transition hover:shadow-md active:scale-[0.99]"
+                                    className={[
+                                        "rounded-2xl border border-border bg-card px-3 py-4 shadow-sm transition hover:shadow-md active:scale-[0.99]",
+                                        isPageTransitioning ? "pointer-events-none opacity-70" : "",
+                                    ].join(" ")}
                                     title={u.nome}
                                 >
                                     <div className="flex flex-col items-center text-center">
@@ -343,7 +368,7 @@ export default function Members() {
                                     type="button"
                                     className="h-11 w-full rounded-2xl border border-border bg-card text-sm font-semibold disabled:opacity-50"
                                     disabled={!canPrev}
-                                    onClick={() => setOffset((v) => Math.max(0, v - limit))}
+                                    onClick={goPrevPage}
                                 >
                                     <span className="inline-flex items-center justify-center gap-2">
                                         <ChevronLeft className="h-4 w-4" />
@@ -355,7 +380,7 @@ export default function Members() {
                                     type="button"
                                     className="h-11 w-full rounded-2xl border border-[#356548] bg-[#356548] text-sm font-semibold text-white disabled:opacity-50"
                                     disabled={!canNext}
-                                    onClick={() => setOffset((v) => v + limit)}
+                                    onClick={goNextPage}
                                 >
                                     <span className="inline-flex items-center justify-center gap-2">
                                         Mais
@@ -366,7 +391,7 @@ export default function Members() {
 
                             <div className="text-center text-xs text-muted-foreground">
                                 Página {page} de {totalPages}
-                                {isFetching || isFetchingInvites ? " • Atualizando…" : ""}
+                                {isPageTransitioning ? " • Atualizando…" : ""}
                             </div>
                         </div>
                     </div>

@@ -475,67 +475,97 @@ const Home = () => {
       </section>
 
       <section className="px-4 pt-6">
-        <div className="flex items-center gap-2 mb-4">
-          <Users2 className="h-4 w-4 text-[#5b2b86]" />
-          <h2 className="font-extrabold text-[16px]">Pessoas da comunidade</h2>
-        </div>
+        <div className="rounded-[28px] border border-[#e7d7ca] bg-gradient-to-br from-[#fff8f2] to-[#f8efe7] px-5 py-6 shadow-[0_10px_30px_rgba(181,121,63,0.10)]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="w-full">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#f3e8ff] shadow-sm border border-[#eadbff]">
+                  <Users2 className="h-5 w-5 text-[#6f3bb8]" />
+                </div>
 
-        {previewMembers.length === 0 ? (
-          <div className="text-sm text-muted-foreground">
-            {loading ? "Carregando membros..." : "Nenhum membro disponível agora."}
-          </div>
-        ) : (
-          <>
-            <div className="flex items-start gap-6 overflow-x-auto pb-2">
-              {previewMembers.map((member) => {
-                const photo = resolvePhotoUrl(member.foto_url || "") || FALLBACK_AVATAR;
+                <div>
+                  <h2 className="font-extrabold text-[22px] leading-none text-[#1f2937]">
+                    Pessoas da comunidade
+                  </h2>
+                  <div className="mt-1.5 h-1 w-24 rounded-full bg-gradient-to-r from-[#ffb36b] to-[#ff8a3d]" />
+                </div>
+              </div>
 
-                return (
-                  <button
-                    key={member.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedCommunityUser({
-                        id: String(member.id),
-                        name: member.nome,
-                        age: member.idade || 0,
-                        city: member.cidade || "—",
-                        photo,
-                      })
-                    }
-                    className="min-w-[58px] flex flex-col items-center text-center"
-                    title={member.nome}
-                  >
-                    <div className="relative">
-                      <img
-                        src={photo}
-                        alt={member.nome}
-                        className="w-14 h-14 rounded-full object-cover bg-[#dfeadf]"
-                        onError={(e) => {
-                          const img = e.currentTarget;
-                          if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-                        }}
-                      />
-                    </div>
-
-                    <p className="mt-2 text-xs font-medium leading-tight line-clamp-1 max-w-[72px]">
-                      {member.nome}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{member.idade} anos</p>
-                  </button>
-                );
-              })}
+              <p className="mt-4 w-full text-[16px] leading-relaxed text-[#6b7280]">
+                Conheça pessoas que também estão participando agora e encontre novas conversas.
+              </p>
             </div>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => navigate("/app/members")}
-              className="mt-3 text-[15px] font-semibold text-[#28a745]"
-            >
-              Ver todos os membros →
-            </button>
-          </>
-        )}
+          {previewMembers.length === 0 ? (
+            <div className="mt-5 rounded-2xl border border-[#f1dfd1] bg-white/80 px-4 py-4 text-[15px] text-[#7b7280]">
+              {loading ? "Carregando membros..." : "Nenhum membro disponível agora."}
+            </div>
+          ) : (
+            <>
+              <div className="mt-6 flex items-start gap-6 overflow-x-auto pb-2">
+                {previewMembers.map((member) => {
+                  const photo = resolvePhotoUrl(member.foto_url || "") || FALLBACK_AVATAR;
+                  const online = isOnline(member.id);
+
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedCommunityUser({
+                          id: String(member.id),
+                          name: member.nome,
+                          age: member.idade || 0,
+                          city: member.cidade || "—",
+                          photo,
+                        })
+                      }
+                      className="min-w-[96px] flex flex-col items-center text-center transition-transform duration-200 active:scale-[0.98]"
+                      title={member.nome}
+                    >
+                      <div className="relative">
+                        <div className="rounded-full p-[3px] bg-gradient-to-br from-[#ffd9b3] to-[#fff2e2] shadow-[0_6px_18px_rgba(255,138,61,0.18)]">
+                          <div className="rounded-full bg-white p-[3px]">
+                            <img
+                              src={photo}
+                              alt={member.nome}
+                              className="w-[78px] h-[78px] rounded-full object-cover bg-[#f2ede8]"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {online && (
+                          <span className="absolute bottom-[6px] right-[6px] h-4 w-4 rounded-full border-2 border-white bg-[#39a55a] shadow-sm" />
+                        )}
+                      </div>
+
+                      <p className="mt-3 text-[15px] font-semibold leading-tight line-clamp-1 max-w-[96px] text-[#1f2937]">
+                        {member.nome}
+                      </p>
+
+                      <p className="mt-1 text-[14px] text-[#7b7280]">
+                        {member.idade} anos
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate("/app/members")}
+                className="mt-6 w-full rounded-2xl bg-gradient-to-r from-[#ff9f43] to-[#ff7a1a] px-4 py-4 text-[17px] font-bold text-white shadow-[0_10px_20px_rgba(255,122,26,0.28)] transition-all duration-200 active:scale-[0.99]"
+              >
+                Explorar todos os membros
+              </button>
+            </>
+          )}
+        </div>
       </section>
 
       <section className="px-4 pt-8">
