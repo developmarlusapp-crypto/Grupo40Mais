@@ -1,30 +1,31 @@
 // PATH: src/pages/app/Members.tsx
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search, ChevronLeft, ChevronRight, Users2, ArrowLeft } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { Button } from "@/components/ui/button";
 import { browseMembers, type MemberCard } from "@/services/users";
 import { createInvite, listInvites } from "@/services/chat";
+import { blockUser, unblockUser, listBlocks, createReport } from "@/services/moderation";
 import { ApiError } from "@/lib/api";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
 import { resolvePhotoUrl } from "@/lib/media";
 import { usePresence } from "@/hooks/usePresenceUsers";
 import { usePresencePing } from "@/hooks/usePresencePing";
-import {
-    UserPlus,
-    Users2,
-    RefreshCw,
-    ChevronLeft,
-    ChevronRight,
-    MapPin,
-    Calendar,
-    X,
-} from "lucide-react";
-import AdSlot from "@/components/AdSlot";
+import UserProfileModal from "@/components/UserProfileModal";
 
 type GenderFilter = "MASCULINO" | "FEMININO";
 
+type SelectedMemberUI = {
+    id: string;
+    name: string;
+    age: number;
+    city: string;
+    photo: string;
+};
+
 export default function Members() {
+    const navigate = useNavigate();
     const { toast } = useToast();
     const qc = useQueryClient();
 
@@ -35,12 +36,8 @@ export default function Members() {
     usePresencePing(60_000);
 
     const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
-
-    const [photoModal, setPhotoModal] = useState<{ open: boolean; url: string; name: string }>(() => ({
-        open: false,
-        url: "",
-        name: "",
-    }));
+    const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
+    const [selectedMember, setSelectedMember] = useState<SelectedMemberUI | null>(null);
 
     const { data: invitesData, isFetching: isFetchingInvites } = useQuery({
         queryKey: ["invites"],
@@ -87,16 +84,24 @@ export default function Members() {
     const visibleIds = useMemo(() => items.map((u) => u.id), [items]);
     const { isOnline } = usePresence(visibleIds, 90_000);
 
+    const selectedIsBlocked = useMemo(() => {
+        if (!selectedMember) return false;
+        return blockedIds.has(Number(selectedMember.id));
+    }, [selectedMember, blockedIds]);
+
     function avatarUrl(u: MemberCard) {
         const raw = u.foto_url || "";
         if (!raw) return FALLBACK_AVATAR;
         return resolvePhotoUrl(raw) || FALLBACK_AVATAR;
     }
 
-    function openPhoto(u: MemberCard) {
-        const url = avatarUrl(u);
-        if (!url || url === FALLBACK_AVATAR) return;
-        setPhotoModal({ open: true, url, name: u.nome });
+    async function loadBlocks() {
+        try {
+            const res = await listBlocks();
+            setBlockedIds(new Set((res.items || []).map((x) => x.blocked_user_id)));
+        } catch {
+            // silencioso
+        }
     }
 
     async function onInvite(userId: number) {
@@ -115,6 +120,7 @@ export default function Members() {
             });
 
             qc.invalidateQueries({ queryKey: ["invites"] });
+            setSelectedMember(null);
         } catch (e: any) {
             setHiddenIds((prev) => {
                 const next = new Set(prev);
@@ -148,223 +154,245 @@ export default function Members() {
         }
     }
 
+    async function onBlock(userId: string) {
+        try {
+            await blockUser(Number(userId));
+            await loadBlocks();
+            toast({ title: "Usuário bloqueado" });
+        } catch (e) {
+            const msg = e instanceof ApiError ? e.detail : "Erro ao bloquear";
+            toast({ title: msg, variant: "destructive" });
+        }
+    }
+
+    async function onUnblock(userId: string) {
+        try {
+            await unblockUser(Number(userId));
+            await loadBlocks();
+            toast({ title: "Usuário desbloqueado" });
+        } catch (e) {
+            const msg = e instanceof ApiError ? e.detail : "Erro ao desbloquear";
+            toast({ title: msg, variant: "destructive" });
+        }
+    }
+
+    async function onReport(userId: string, reason: string, details?: string | null) {
+        try {
+            await createReport({
+                target_user_id: Number(userId),
+                reason,
+                details: details ?? null,
+                context: "PROFILE",
+                conversation_id: null,
+            });
+            toast({ title: "Denúncia enviada" });
+        } catch (e) {
+            const msg = e instanceof ApiError ? e.detail : "Erro ao denunciar";
+            toast({ title: msg, variant: "destructive" });
+        }
+    }
+
     return (
-        <div className="px-4 py-6 pb-28">
-            <div className="max-w-5xl mx-auto space-y-5">
-                <div className="flex items-start justify-between gap-3">
+        <div className="min-h-screen bg-background pb-24">
+            <div className="max-w-lg mx-auto">
+                {/* Header */}
+                <div className="bg-[#356548] text-white px-4 h-[72px] flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                        <Users2 className="h-6 w-6" />
-                        <div>
-                            <p className="text-xl font-bold leading-tight">Membros</p>
-                            <p className="text-muted-foreground text-sm">{isLoading ? "Carregando..." : `${total} encontrados`}</p>
-                        </div>
+                        <button
+                            type="button"
+                            onClick={() => navigate(-1)}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 transition"
+                            aria-label="Voltar"
+                            title="Voltar"
+                        >
+                            <ArrowLeft className="h-5 w-5" />
+                        </button>
+
+                        <p className="text-[22px] font-extrabold">Membros</p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 w-auto sm:w-auto">
-                        <div className="grid grid-cols-2 gap-2 w-full sm:hidden">
-                            <Button
-                                className="w-full"
-                                variant={gender === "MASCULINO" ? "default" : "outline"}
-                                onClick={() => {
-                                    setGender("MASCULINO");
-                                    setOffset(0);
-                                }}
-                            >
-                                Masculino
-                            </Button>
-                            <Button
-                                className="w-full"
-                                variant={gender === "FEMININO" ? "default" : "outline"}
-                                onClick={() => {
-                                    setGender("FEMININO");
-                                    setOffset(0);
-                                }}
-                            >
-                                Feminino
-                            </Button>
-                        </div>
-
-                        <div className="hidden sm:flex items-center gap-2">
-                            <Button
-                                variant={gender === "MASCULINO" ? "default" : "outline"}
-                                onClick={() => {
-                                    setGender("MASCULINO");
-                                    setOffset(0);
-                                }}
-                            >
-                                Masculino
-                            </Button>
-                            <Button
-                                variant={gender === "FEMININO" ? "default" : "outline"}
-                                onClick={() => {
-                                    setGender("FEMININO");
-                                    setOffset(0);
-                                }}
-                            >
-                                Feminino
-                            </Button>
-
-                            <Button variant="outline" onClick={() => refetch()} disabled={isFetching} title="Atualizar lista">
-                                <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
-                            </Button>
-                        </div>
-
-                        <div className="sm:hidden w-full">
-                            <Button
-                                variant="outline"
-                                onClick={() => refetch()}
-                                disabled={isFetching}
-                                title="Atualizar lista"
-                                className="w-full justify-center"
-                            >
-                                <RefreshCw className={`h-4 w-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
-                                Atualizar
-                            </Button>
-                        </div>
+                    <div className="flex items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={() => refetch()}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 transition"
+                            aria-label="Atualizar membros"
+                            title="Atualizar membros"
+                            disabled={isFetching}
+                        >
+                            <Search className="h-5 w-5" />
+                        </button>
                     </div>
                 </div>
 
-                {/* ✅ Ads: MEMBERS (Topo) */}
-                <AdSlot placement="APP_MEMBERS_TOP" />
+                <div className="px-4 pt-5">
+                    {/* Filtros */}
+                    <div className="mb-5 grid grid-cols-2 gap-3">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setGender("MASCULINO");
+                                setOffset(0);
+                            }}
+                            className={[
+                                "h-11 rounded-2xl border text-sm font-semibold transition",
+                                gender === "MASCULINO"
+                                    ? "border-[#356548] bg-[#356548] text-white"
+                                    : "border-border bg-card text-foreground",
+                            ].join(" ")}
+                        >
+                            Masculino
+                        </button>
 
-                {isLoading ? (
-                    <div className="text-sm text-muted-foreground">Carregando membros...</div>
-                ) : items.length === 0 ? (
-                    <div className="text-sm text-muted-foreground">
-                        Nenhum membro disponível no momento (ou você já enviou convite para todos desta página).
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setGender("FEMININO");
+                                setOffset(0);
+                            }}
+                            className={[
+                                "h-11 rounded-2xl border text-sm font-semibold transition",
+                                gender === "FEMININO"
+                                    ? "border-[#356548] bg-[#356548] text-white"
+                                    : "border-border bg-card text-foreground",
+                            ].join(" ")}
+                        >
+                            Feminino
+                        </button>
                     </div>
-                ) : (
-                    <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-                        {items.map((u) => (
-                            <div key={u.id} className="card-warm p-4 hover:shadow-md transition-shadow">
-                                <div className="flex items-center gap-4">
-                                    <button
-                                        type="button"
-                                        onClick={() => openPhoto(u)}
-                                        className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-offset-2"
-                                        title="Abrir foto"
-                                    >
+
+                    {/* Info */}
+                    <div className="mb-4 flex items-center gap-2">
+                        <Users2 className="h-4 w-4 text-[#5b2b86]" />
+                        <p className="text-sm font-semibold text-muted-foreground">
+                            {isLoading ? "Carregando membros..." : `${total} encontrados`}
+                        </p>
+                    </div>
+
+                    {/* Grid */}
+                    {isLoading ? (
+                        <div className="text-sm text-muted-foreground">Carregando membros...</div>
+                    ) : items.length === 0 ? (
+                        <div className="rounded-2xl bg-muted/35 px-4 py-4 text-sm text-muted-foreground">
+                            <p className="font-medium">Nenhum membro disponível no momento.</p>
+                            <p className="mt-1 text-xs text-muted-foreground/80">
+                                Ou você já enviou convite para todos desta página.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-3 gap-3">
+                            {items.map((u) => (
+                                <button
+                                    key={u.id}
+                                    type="button"
+                                    onClick={async () => {
+                                        await loadBlocks();
+                                        setSelectedMember({
+                                            id: String(u.id),
+                                            name: u.nome,
+                                            age: u.idade || 0,
+                                            city: u.cidade || "—",
+                                            photo: avatarUrl(u),
+                                        });
+                                    }}
+                                    className="rounded-2xl border border-border bg-card px-3 py-4 shadow-sm transition hover:shadow-md active:scale-[0.99]"
+                                    title={u.nome}
+                                >
+                                    <div className="flex flex-col items-center text-center">
                                         <div className="relative">
-                                            <img src={avatarUrl(u)} alt={u.nome} className="h-16 w-16 rounded-full object-cover" />
+                                            <img
+                                                src={avatarUrl(u)}
+                                                alt={u.nome}
+                                                className="h-16 w-16 rounded-full object-cover bg-[#dfeadf]"
+                                                onError={(e) => {
+                                                    const img = e.currentTarget;
+                                                    if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                                                }}
+                                            />
                                             <span
                                                 className={[
-                                                    "absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-background",
+                                                    "absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-card",
                                                     isOnline(u.id) ? "bg-emerald-500" : "bg-muted-foreground/40",
                                                 ].join(" ")}
                                                 title={isOnline(u.id) ? "Online" : "Offline"}
                                             />
                                         </div>
-                                    </button>
 
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <p className="font-bold text-base truncate">{u.nome}</p>
-                                            <span className="text-xs text-muted-foreground shrink-0">
-                                                {isOnline(u.id) ? "Online" : "Offline"}
-                                            </span>
-                                        </div>
+                                        <span className="mt-3 max-w-full truncate text-[15px] font-semibold leading-tight">
+                                            {u.nome}
+                                        </span>
 
-                                        <div className="mt-1 flex flex-col gap-1">
-                                            <div className="flex items-center gap-2 text-sm text-muted-foreground truncate">
-                                                <MapPin className="h-4 w-4" />
-                                                <span className="truncate">{u.cidade}</span>
-                                            </div>
+                                        <span className="mt-1 text-xs text-muted-foreground">
+                                            {u.idade} anos
+                                        </span>
 
-                                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                                <Calendar className="h-4 w-4" />
-                                                <span>{u.idade} anos</span>
-                                            </div>
-                                        </div>
+                                        <span className="max-w-full truncate text-xs text-muted-foreground">
+                                            {u.cidade}
+                                        </span>
                                     </div>
-                                </div>
+                                </button>
+                            ))}
+                        </div>
+                    )}
 
-                                <div className="mt-4">
-                                    <Button onClick={() => onInvite(u.id)} className="w-full" title="Enviar convite para conversa privada">
-                                        <UserPlus className="h-4 w-4 mr-2" />
-                                        Convidar para conversa privada
-                                    </Button>
-                                </div>
+                    {/* Paginação */}
+                    <div className="pt-8 pb-4">
+                        <div className="grid gap-2">
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    className="h-11 w-full rounded-2xl border border-border bg-card text-sm font-semibold disabled:opacity-50"
+                                    disabled={!canPrev}
+                                    onClick={() => setOffset((v) => Math.max(0, v - limit))}
+                                >
+                                    <span className="inline-flex items-center justify-center gap-2">
+                                        <ChevronLeft className="h-4 w-4" />
+                                        Voltar
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className="h-11 w-full rounded-2xl border border-[#356548] bg-[#356548] text-sm font-semibold text-white disabled:opacity-50"
+                                    disabled={!canNext}
+                                    onClick={() => setOffset((v) => v + limit)}
+                                >
+                                    <span className="inline-flex items-center justify-center gap-2">
+                                        Mais
+                                        <ChevronRight className="h-4 w-4" />
+                                    </span>
+                                </button>
                             </div>
-                        ))}
-                    </div>
-                )}
 
-                {/* ✅ Ads: MEMBERS (Meio / antes da paginação) */}
-                <AdSlot placement="APP_MEMBERS_MID" />
-
-                <div className="pt-2">
-                    <div className="hidden sm:flex items-center justify-between">
-                        <Button variant="outline" disabled={!canPrev} onClick={() => setOffset((v) => Math.max(0, v - limit))}>
-                            <ChevronLeft className="h-4 w-4 mr-2" />
-                            Voltar
-                        </Button>
-
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <span>
+                            <div className="text-center text-xs text-muted-foreground">
                                 Página {page} de {totalPages}
-                            </span>
-                            {(isFetching || isFetchingInvites) && <span>• Atualizando…</span>}
-                        </div>
-
-                        <Button disabled={!canNext} onClick={() => setOffset((v) => v + limit)}>
-                            Mais
-                            <ChevronRight className="h-4 w-4 ml-2" />
-                        </Button>
-                    </div>
-
-                    <div className="sm:hidden grid gap-2">
-                        <div className="grid grid-cols-2 gap-2">
-                            <Button
-                                variant="outline"
-                                className="w-full justify-center"
-                                disabled={!canPrev}
-                                onClick={() => setOffset((v) => Math.max(0, v - limit))}
-                            >
-                                <ChevronLeft className="h-5 w-5 mr-2" />
-                                Voltar
-                            </Button>
-
-                            <Button className="w-full justify-center" disabled={!canNext} onClick={() => setOffset((v) => v + limit)}>
-                                Mais
-                                <ChevronRight className="h-5 w-5 ml-2" />
-                            </Button>
-                        </div>
-
-                        <div className="text-center text-xs text-muted-foreground">
-                            Página {page} de {totalPages}
-                            {(isFetching || isFetchingInvites) ? " • Atualizando…" : ""}
+                                {isFetching || isFetchingInvites ? " • Atualizando…" : ""}
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
 
-            {photoModal.open && (
-                <div
-                    className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-                    onClick={() => setPhotoModal({ open: false, url: "", name: "" })}
-                >
-                    <div
-                        className="bg-background rounded-xl max-w-md w-full overflow-hidden shadow-lg"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <div className="flex items-center justify-between p-3 border-b">
-                            <p className="font-semibold truncate pr-2">{photoModal.name}</p>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => setPhotoModal({ open: false, url: "", name: "" })}
-                                title="Fechar"
-                            >
-                                <X className="h-5 w-5" />
-                            </Button>
-                        </div>
-
-                        <div className="p-4 flex items-center justify-center">
-                            <img src={photoModal.url} alt={photoModal.name} className="max-h-[70vh] w-auto rounded-lg object-contain" />
-                        </div>
-                    </div>
-                </div>
-            )}
+            <UserProfileModal
+                open={!!selectedMember}
+                onClose={() => setSelectedMember(null)}
+                user={
+                    selectedMember
+                        ? {
+                            id: selectedMember.id,
+                            name: selectedMember.name,
+                            age: selectedMember.age || 0,
+                            city: selectedMember.city || "—",
+                            photo: selectedMember.photo || FALLBACK_AVATAR,
+                        }
+                        : null
+                }
+                isBlocked={selectedIsBlocked}
+                onInviteChat={(userId) => onInvite(Number(userId))}
+                onBlock={onBlock}
+                onUnblock={onUnblock}
+                onReport={onReport}
+            />
         </div>
     );
 }

@@ -54,12 +54,11 @@ const UserProfileModal = ({
   // ✅ se já existe conversa privada, não mostrar "Convidar"
   const [hasConversation, setHasConversation] = useState<boolean>(false);
 
-  // ✅ NOVO: zoom de foto
+  // ✅ zoom de foto
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
 
   const safeUser = useMemo(() => user, [user]);
 
-  // ✅ reseta estado quando abre/fecha ou troca usuário
   useEffect(() => {
     if (!open || !safeUser) return;
 
@@ -72,10 +71,12 @@ const UserProfileModal = ({
     (async () => {
       try {
         const res = await listPrivateConversations();
-        const found = (res.items || []).some((c) => String(c.other_user_id) === String(safeUser.id));
+        const found = (res.items || []).some(
+          (c) => String(c.other_user_id) === String(safeUser.id)
+        );
         setHasConversation(found);
       } catch {
-        // silencioso: se falhar, deixa como false (mostra botão)
+        // silencioso
       }
     })();
   }, [open, safeUser?.id]);
@@ -89,7 +90,7 @@ const UserProfileModal = ({
       await onInviteChat(safeUser.id);
       toast({ title: "Convite enviado!" });
       onClose();
-    } catch (e) {
+    } catch {
       toast({ title: "Não foi possível enviar o convite", variant: "destructive" });
     }
   };
@@ -103,8 +104,7 @@ const UserProfileModal = ({
         await onBlock(safeUser.id);
         toast({ title: "Usuário bloqueado" });
       }
-      // mantém modal aberto pra refletir o estado (a página pai atualiza o isBlocked)
-    } catch (e) {
+    } catch {
       toast({ title: "Erro ao atualizar bloqueio", variant: "destructive" });
     }
   };
@@ -117,34 +117,40 @@ const UserProfileModal = ({
       setDetails("");
       setReason(reasons[0]);
       onClose();
-    } catch (e) {
+    } catch {
       toast({ title: "Erro ao enviar denúncia", variant: "destructive" });
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 px-4 pb-4">
-      <div className="w-full max-w-md bg-card rounded-2xl shadow-xl border border-border overflow-hidden">
-        <div className="p-4 flex items-center justify-between border-b border-border">
-          <p className="font-extrabold text-lg">Perfil</p>
-          <button onClick={onClose} className="p-2">
-            <X className="h-5 w-5" />
+      <div className="w-full max-w-md overflow-hidden rounded-[28px] border border-border bg-card shadow-xl">
+        <div className="flex items-center justify-between border-b border-border px-5 py-5">
+          <p className="text-[20px] font-extrabold leading-none">Perfil</p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full p-2 text-foreground/90 transition hover:bg-muted"
+            aria-label="Fechar"
+            title="Fechar"
+          >
+            <X className="h-6 w-6" />
           </button>
         </div>
 
         <div className="p-5">
           <div className="flex items-center gap-4">
-            {/* ✅ Foto: clique abre zoom */}
             <button
               type="button"
               onClick={() => setZoomPhoto(photoSrc)}
-              className="shrink-0"
+              className="shrink-0 rounded-full"
               aria-label={`Ver foto de ${safeUser.name}`}
+              title={`Ver foto de ${safeUser.name}`}
             >
               <img
                 src={photoSrc}
                 alt={safeUser.name}
-                className="w-20 h-20 rounded-full object-cover border border-border"
+                className="h-20 w-20 rounded-full border border-border object-cover"
                 onError={(e) => {
                   const img = e.currentTarget;
                   if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
@@ -153,56 +159,68 @@ const UserProfileModal = ({
             </button>
 
             <div className="min-w-0">
-              <p className="font-extrabold text-lg truncate">{safeUser.name}</p>
-              <p className="text-sm text-muted-foreground">
+              <p className="truncate text-[18px] font-extrabold">{safeUser.name}</p>
+              <p className="text-[15px] text-muted-foreground">
                 {safeUser.age ? `${safeUser.age} anos` : "—"} · {safeUser.city || "—"}
               </p>
             </div>
           </div>
 
           {!reportOpen ? (
-            <div className="mt-5 flex flex-col gap-3">
-              {/* ✅ Se já existe conversa, não mostrar convidar */}
+            <div className="mt-6 flex flex-col gap-3">
               {!hasConversation && (
-                <Button onClick={handleInvite} className="btn-large w-full">
-                  <MessageCircle className="h-5 w-5 mr-2" />
+                <Button
+                  onClick={handleInvite}
+                  className="btn-large w-full rounded-2xl bg-[#356548] text-white hover:bg-[#2d573d]"
+                >
+                  <MessageCircle className="mr-2 h-5 w-5" />
                   Convidar para conversar
                 </Button>
               )}
 
               <Button
                 onClick={handleBlockToggle}
-                variant={isBlocked ? "outline" : "destructive"}
-                className="btn-large w-full"
+                className={[
+                  "btn-large w-full rounded-2xl text-white",
+                  isBlocked
+                    ? "bg-[#b45309] hover:bg-[#92400e]"
+                    : "bg-red-600 hover:bg-red-700",
+                ].join(" ")}
               >
                 {isBlocked ? (
                   <>
-                    <ShieldCheck className="h-5 w-5 mr-2" />
+                    <ShieldCheck className="mr-2 h-5 w-5" />
                     Desbloquear
                   </>
                 ) : (
                   <>
-                    <ShieldOff className="h-5 w-5 mr-2" />
+                    <ShieldOff className="mr-2 h-5 w-5" />
                     Bloquear
                   </>
                 )}
               </Button>
 
-              <Button onClick={() => setReportOpen(true)} variant="outline" className="btn-large w-full">
-                <Flag className="h-5 w-5 mr-2" />
+              <Button
+                onClick={() => setReportOpen(true)}
+                className="btn-large w-full rounded-2xl bg-amber-500 text-white hover:bg-amber-600"
+              >
+                <Flag className="mr-2 h-5 w-5" />
                 Denunciar
               </Button>
             </div>
           ) : (
-            <div className="mt-5">
-              <p className="font-bold mb-2">Motivo da denúncia</p>
+            <div className="mt-6">
+              <p className="mb-2 font-bold">Motivo da denúncia</p>
 
               <div className="flex flex-col gap-2">
                 {reasons.map((r) => (
                   <button
                     key={r}
+                    type="button"
                     onClick={() => setReason(r)}
-                    className={`text-left px-4 py-3 rounded-xl border font-semibold ${reason === r ? "border-primary bg-primary/10" : "border-border hover:bg-muted"
+                    className={`rounded-xl border px-4 py-3 text-left font-semibold ${reason === r
+                      ? "border-[#356548] bg-[#356548]/10"
+                      : "border-border hover:bg-muted"
                       }`}
                   >
                     {r}
@@ -210,19 +228,26 @@ const UserProfileModal = ({
                 ))}
               </div>
 
-              <p className="font-bold mt-4 mb-2">Detalhes (opcional)</p>
+              <p className="mb-2 mt-4 font-bold">Detalhes (opcional)</p>
               <textarea
                 value={details}
                 onChange={(e) => setDetails(e.target.value)}
-                className="w-full min-h-[110px] rounded-xl border border-border bg-background px-4 py-3 text-base"
+                className="min-h-[110px] w-full rounded-xl border border-border bg-background px-4 py-3 text-base"
                 placeholder="Descreva rapidamente o que aconteceu (se quiser)."
               />
 
-              <div className="flex gap-3 mt-4">
-                <Button variant="outline" className="btn-large flex-1" onClick={() => setReportOpen(false)}>
+              <div className="mt-4 flex gap-3">
+                <Button
+                  variant="outline"
+                  className="btn-large flex-1 rounded-2xl"
+                  onClick={() => setReportOpen(false)}
+                >
                   Voltar
                 </Button>
-                <Button className="btn-large flex-1" onClick={handleReport}>
+                <Button
+                  className="btn-large flex-1 rounded-2xl bg-amber-500 text-white hover:bg-amber-600"
+                  onClick={handleReport}
+                >
                   Enviar denúncia
                 </Button>
               </div>
@@ -231,19 +256,20 @@ const UserProfileModal = ({
         </div>
       </div>
 
-      {/* ✅ NOVO: modal de zoom da foto (por cima do perfil) */}
       {zoomPhoto && (
         <div
-          className="fixed inset-0 bg-black/80 flex items-center justify-center z-[60] px-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 px-4"
           onClick={() => setZoomPhoto(null)}
           role="dialog"
           aria-modal="true"
         >
           <div className="relative" onClick={(e) => e.stopPropagation()}>
             <button
+              type="button"
               onClick={() => setZoomPhoto(null)}
-              className="absolute -top-10 right-0 text-white text-2xl"
+              className="absolute -top-10 right-0 text-2xl text-white"
               aria-label="Fechar"
+              title="Fechar"
             >
               ✕
             </button>

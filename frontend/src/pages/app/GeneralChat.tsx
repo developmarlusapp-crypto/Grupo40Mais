@@ -1,12 +1,26 @@
 // PATH: src/pages/app/GeneralChat.tsx
 
 import { useState, useRef, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Send, ArrowDown, CornerUpLeft, Mic, Square, X } from "lucide-react";
+import {
+  Send,
+  ArrowDown,
+  CornerUpLeft,
+  Mic,
+  Square,
+  X,
+  Search,
+  MoreVertical,
+  MessageSquare,
+  Ban,
+  Flag,
+  Users2,
+  Info,
+} from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import UserProfileModal from "@/components/UserProfileModal";
-import SafetyBanner from "@/components/SafetyBanner";
 import { useToast } from "@/hooks/use-toast";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
 import {
@@ -14,10 +28,11 @@ import {
   sendPublicMessage,
   reactPublicMessage,
   uploadPublicAudio,
+  createInvite,
   type PublicMessage,
 } from "@/services/chat";
 import { blockUser, unblockUser, listBlocks, createReport } from "@/services/moderation";
-import { createInvite } from "@/services/chat";
+import { browseMembers, type MemberCard } from "@/services/users";
 import { ApiError } from "@/lib/api";
 import { upsertUserCache, getUserFromCache } from "@/lib/userCache";
 import { resolvePhotoUrl } from "@/lib/media";
@@ -42,17 +57,30 @@ type ChatMessageUI = {
   userPhoto: string;
   text: string;
   timestamp: string;
-
-  // ✅ REPLY/REACTIONS
   replyToMessageId?: string | null;
   replyPreview?: ReplyPreviewUI | null;
   reactions?: { emoji: string; count: number; reacted_by_me: boolean }[];
-
-  // ✅ NOVO: áudio (igual privado)
   audioUrl?: string | null;
   audioDurationMs?: number | null;
   messageType?: string | null;
 };
+
+type SelectedProfileUser = {
+  id: string;
+  name: string;
+  age: number;
+  city: string;
+  photo: string;
+};
+
+const REPORT_REASONS = [
+  "Assédio / Ofensas",
+  "Conteúdo sexual impróprio",
+  "Golpe / Pedido de dinheiro",
+  "Spam",
+  "Falsidade / Perfil fake",
+  "Outro",
+];
 
 function toUi(m: PublicMessage): ChatMessageUI {
   const cached = getUserFromCache(String(m.sender_user_id));
@@ -80,7 +108,6 @@ function toUi(m: PublicMessage): ChatMessageUI {
     userPhoto: photo,
     text: m.content,
     timestamp: m.created_at,
-
     replyToMessageId: m.reply_to_message_id ? String(m.reply_to_message_id) : null,
     replyPreview: m.reply_preview
       ? {
@@ -90,8 +117,6 @@ function toUi(m: PublicMessage): ChatMessageUI {
       }
       : null,
     reactions: m.reactions || [],
-
-    // ✅ áudio
     audioUrl: (m as any).audio_url || null,
     audioDurationMs: (m as any).audio_duration_ms ?? null,
     messageType: (m as any).message_type || null,
@@ -104,20 +129,33 @@ function formatTime(ts: string) {
   return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
-const MAX_MESSAGES = 80;
+function formatDuration(ms?: number | null) {
+  if (!ms || ms <= 0) return null;
+  const totalSec = Math.round(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
 
-// ✅ ajuste fino (altura do menu fixo de baixo + altura do composer)
+function getMemberAvatar(member: MemberCard) {
+  return resolvePhotoUrl(member.foto_url || "") || FALLBACK_AVATAR;
+}
+
+function getNameInitial(name: string) {
+  return (name || "?").trim().charAt(0).toUpperCase();
+}
+
+const MAX_MESSAGES = 20;
+
+const HEADER_PX = 56;
 const BOTTOM_NAV_PX = 72;
-const COMPOSER_PX = 64;
-const GAP_PX = 12;
-
-// ✅ altura do card de resposta
-const REPLY_BAR_PX = 72;
-
-// ✅ altura do banner do topo
-const TOP_FALLBACK_PX = 72;
+const COMPOSER_PX = 72;
+const REPLY_BAR_PX = 76;
+const AUDIO_PREVIEW_PX = 148;
+const FLOAT_GAP_PX = 10;
 
 const GeneralChat = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -126,29 +164,54 @@ const GeneralChat = () => {
   const [messages, setMessages] = useState<ChatMessageUI[]>([]);
   const [text, setText] = useState("");
   const [hasSentFirstMessage, setHasSentFirstMessage] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<ChatMessageUI | null>(null);
+
+  const [selectedUser, setSelectedUser] = useState<SelectedProfileUser | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
 
-  // ✅ reply state
+  const [communityMembers, setCommunityMembers] = useState<MemberCard[]>([]);
+  const [communityLoading, setCommunityLoading] = useState(true);
+
   const [replyingTo, setReplyingTo] = useState<ChatMessageUI | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const topRef = useRef<HTMLDivElement>(null);
-  const [topPx, setTopPx] = useState(TOP_FALLBACK_PX);
-
   const lastIdRef = useRef<number>(0);
 
   const stickToBottomRef = useRef(true);
   const [showScrollDown, setShowScrollDown] = useState(false);
-
-  // ✅ garante scroll inicial após render
   const didInitialScrollRef = useRef(false);
 
-  // ✅ ID do usuário logado normalizado
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingMs, setRecordingMs] = useState(0);
+  const recordingMsRef = useRef(0);
+  const [isSendingAudio, setIsSendingAudio] = useState(false);
+
+  const [pendingAudio, setPendingAudio] = useState<File | null>(null);
+  const [pendingAudioUrl, setPendingAudioUrl] = useState<string>("");
+  const [pendingAudioMs, setPendingAudioMs] = useState<number>(0);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+  const recTimerRef = useRef<number | null>(null);
+
+  const pressTimer = useRef<number | null>(null);
+
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportUser, setReportUser] = useState<SelectedProfileUser | null>(null);
+  const [reportReason, setReportReason] = useState(REPORT_REASONS[0]);
+  const [reportDetails, setReportDetails] = useState("");
+
   const myId = useMemo(() => (user?.id != null ? String(user.id) : ""), [user?.id]);
+
+  usePresencePing(60_000);
+
+  const preferredGender = useMemo<"MASCULINO" | "FEMININO">(() => {
+    if (user?.gender === "Masculino") return "FEMININO";
+    return "MASCULINO";
+  }, [user?.gender]);
 
   useEffect(() => {
     if (!myId) return;
@@ -156,27 +219,42 @@ const GeneralChat = () => {
     if (saved) setHasSentFirstMessage(true);
   }, [myId]);
 
-  // ✅ ping do logado
-  usePresencePing(60_000);
-
-  // ✅ IDs visíveis
   const visibleUserIds = useMemo(() => {
     const s = new Set<number>();
+
     for (const m of messages) {
       const id = Number(m.userId);
       if (Number.isFinite(id) && id > 0) s.add(id);
     }
-    if (myId) s.add(Number(myId));
-    return Array.from(s);
-  }, [messages, myId]);
 
-  // ✅ presence só desses ids
+    for (const member of communityMembers) {
+      if (Number.isFinite(member.id) && member.id > 0) s.add(member.id);
+    }
+
+    if (myId) s.add(Number(myId));
+
+    return Array.from(s);
+  }, [messages, communityMembers, myId]);
+
   const { isOnline } = usePresence(visibleUserIds, 90_000);
 
   const selectedIsBlocked = useMemo(() => {
     if (!selectedUser) return false;
-    return blockedIds.has(Number(selectedUser.userId));
+    return blockedIds.has(Number(selectedUser.id));
   }, [selectedUser, blockedIds]);
+
+  const previewMembers = useMemo(() => {
+    const hidden = new Set<number>();
+    if (myId) hidden.add(Number(myId));
+    return communityMembers.filter((m) => !hidden.has(m.id)).slice(0, 8);
+  }, [communityMembers, myId]);
+
+  const extraBottomSpace =
+    BOTTOM_NAV_PX +
+    COMPOSER_PX +
+    FLOAT_GAP_PX +
+    (replyingTo ? REPLY_BAR_PX + FLOAT_GAP_PX : 0) +
+    (pendingAudio ? AUDIO_PREVIEW_PX + FLOAT_GAP_PX : 0);
 
   const loadBlocks = async () => {
     try {
@@ -188,18 +266,48 @@ const GeneralChat = () => {
     }
   };
 
+  const loadCommunityMembers = async () => {
+    try {
+      setCommunityLoading(true);
+      const res = await browseMembers({
+        genero: preferredGender,
+        limit: 8,
+        offset: 0,
+      });
+      setCommunityMembers(res.items || []);
+    } catch {
+      setCommunityMembers([]);
+    } finally {
+      setCommunityLoading(false);
+    }
+  };
+
   const enrichMine = (ui: ChatMessageUI[]) => {
     return ui.map((x) => {
       if (x.userId === myId && user) {
-        upsertUserCache({ id: myId, name: user.name, photo: user.photo, age: user.age, city: user.city });
+        upsertUserCache({
+          id: myId,
+          name: user.name,
+          photo: user.photo,
+          age: user.age,
+          city: user.city,
+        });
+
         const myPhoto = resolvePhotoUrl(user.photo) || FALLBACK_AVATAR;
-        return { ...x, userAge: user.age, userCity: user.city, userPhoto: myPhoto, userName: user.name };
+
+        return {
+          ...x,
+          userAge: user.age,
+          userCity: user.city,
+          userPhoto: myPhoto,
+          userName: user.name,
+        };
       }
       return x;
     });
   };
 
-  const applyReactionToggle = (prev: any[], messageId: string, emoji: string) => {
+  const applyReactionToggle = (prev: ChatMessageUI[], messageId: string, emoji: string) => {
     return prev.map((m) => {
       if (m.id !== messageId) return m;
 
@@ -265,38 +373,33 @@ const GeneralChat = () => {
 
   const startReply = (msg: ChatMessageUI) => {
     setReplyingTo(msg);
+    setEmojiOpen(false);
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
-  // ✅ mede a altura real do banner do topo
-  useEffect(() => {
-    const el = topRef.current;
-    if (!el) return;
+  const openProfileFromMessage = (msg: ChatMessageUI) => {
+    setSelectedUser({
+      id: msg.userId,
+      name: msg.userName,
+      age: msg.userAge || 0,
+      city: msg.userCity || "—",
+      photo: msg.userPhoto || FALLBACK_AVATAR,
+    });
+  };
 
-    const apply = () => {
-      const h = el.getBoundingClientRect().height;
-      setTopPx(Math.max(0, Math.ceil(h || 0)));
-    };
+  const openReportForMessage = (msg: ChatMessageUI) => {
+    setReportUser({
+      id: msg.userId,
+      name: msg.userName,
+      age: msg.userAge || 0,
+      city: msg.userCity || "—",
+      photo: msg.userPhoto || FALLBACK_AVATAR,
+    });
+    setReportReason(REPORT_REASONS[0]);
+    setReportDetails("");
+    setReportOpen(true);
+  };
 
-    apply();
-
-    const ro = new ResizeObserver(() => apply());
-    ro.observe(el);
-
-    const raf1 = requestAnimationFrame(apply);
-    const raf2 = requestAnimationFrame(apply);
-
-    window.addEventListener("resize", apply);
-
-    return () => {
-      ro.disconnect();
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-      window.removeEventListener("resize", apply);
-    };
-  }, []);
-
-  // ✅ controla stick-to-bottom + mostra setinha quando subir
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
@@ -313,13 +416,12 @@ const GeneralChat = () => {
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
-  // ✅ initial load
   useEffect(() => {
     if (!user || !myId) return;
 
     (async () => {
       try {
-        await loadBlocks();
+        await Promise.all([loadBlocks(), loadCommunityMembers()]);
 
         const res = await listPublicMessages(undefined, MAX_MESSAGES);
         const uiAll = enrichMine(res.items.map(toUi));
@@ -327,7 +429,6 @@ const GeneralChat = () => {
 
         setMessages(ui);
 
-        // ✅ só marca como "já enviei" se existir mensagem do usuário logado
         const iSentAlready = ui.some((m) => m.userId === myId && (!!m.text?.trim() || !!m.audioUrl));
         setHasSentFirstMessage(iSentAlready);
 
@@ -339,15 +440,13 @@ const GeneralChat = () => {
         toast({ title: "Erro ao carregar mensagens", variant: "destructive" });
       }
     })();
-  }, [toast, user, myId]);
+  }, [toast, user, myId, preferredGender]);
 
-  // ✅ scroll inicial
   useEffect(() => {
     if (didInitialScrollRef.current) return;
     if (messages.length === 0) return;
 
     didInitialScrollRef.current = true;
-
     stickToBottomRef.current = true;
     setShowScrollDown(false);
 
@@ -358,19 +457,16 @@ const GeneralChat = () => {
     });
   }, [messages.length]);
 
-  // ✅ polling mensagens novas
   useEffect(() => {
     let alive = true;
 
     async function tick() {
       if (!alive) return;
-
-      // ✅ só faz polling se a aba estiver visível
       if (document.visibilityState !== "visible") return;
 
       try {
         const since = lastIdRef.current || undefined;
-        const res = await listPublicMessages(since, 200);
+        const res = await listPublicMessages(since, 20);
         if (!res.items.length) return;
 
         const ui = enrichMine(res.items.map(toUi));
@@ -385,50 +481,35 @@ const GeneralChat = () => {
       }
     }
 
+    async function tickSideData() {
+      if (!alive) return;
+      if (document.visibilityState !== "visible") return;
+
+      await Promise.all([loadBlocks(), loadCommunityMembers()]);
+    }
+
     tick();
+    tickSideData();
 
     const interval = setInterval(tick, 10_000);
+    const sideInterval = setInterval(tickSideData, 20_000);
 
     const onVis = () => {
-      if (document.visibilityState === "visible") tick();
+      if (document.visibilityState === "visible") {
+        tick();
+        tickSideData();
+      }
     };
+
     document.addEventListener("visibilitychange", onVis);
 
     return () => {
       alive = false;
       clearInterval(interval);
+      clearInterval(sideInterval);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [user]);
-
-  // polling bloqueios
-  useEffect(() => {
-    loadBlocks();
-
-    const onVis = () => {
-      if (document.visibilityState === "visible") loadBlocks();
-    };
-
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
-
-  // ============================
-  // ✅ ÁUDIO (igual ao privado)
-  // ============================
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingMs, setRecordingMs] = useState(0);
-  const recordingMsRef = useRef(0);
-  const [isSendingAudio, setIsSendingAudio] = useState(false);
-
-  const [pendingAudio, setPendingAudio] = useState<File | null>(null);
-  const [pendingAudioUrl, setPendingAudioUrl] = useState<string>("");
-  const [pendingAudioMs, setPendingAudioMs] = useState<number>(0);
-
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
-  const recTimerRef = useRef<number | null>(null);
+  }, [user, preferredGender]);
 
   useEffect(() => {
     if (!pendingAudio) {
@@ -477,7 +558,7 @@ const GeneralChat = () => {
 
     if (!(window as any).MediaRecorder) {
       toast({
-        title: "Seu navegador não suporta gravação de áudio aqui (Safari/iPhone).",
+        title: "Seu navegador não suporta gravação de áudio aqui.",
         variant: "destructive",
       });
       return;
@@ -527,7 +608,7 @@ const GeneralChat = () => {
 
         setPendingAudio(file);
         setPendingAudioMs(recordingMsRef.current);
-
+        setEmojiOpen(false);
         cleanupRecorder();
       };
 
@@ -561,14 +642,6 @@ const GeneralChat = () => {
     }
   };
 
-  const formatDuration = (ms?: number | null) => {
-    if (!ms || ms <= 0) return null;
-    const totalSec = Math.round(ms / 1000);
-    const m = Math.floor(totalSec / 60);
-    const s = totalSec % 60;
-    return `${m}:${String(s).padStart(2, "0")}`;
-  };
-
   const sendPendingAudio = async () => {
     if (!pendingAudio || !user) return;
 
@@ -599,9 +672,6 @@ const GeneralChat = () => {
       setIsSendingAudio(false);
     }
   };
-
-  // ✅ altura dinâmica do preview (igual privado)
-  const previewPx = pendingAudio ? 140 : 0;
 
   const insertEmojiAtCursor = (emoji: string) => {
     const el = inputRef.current;
@@ -656,179 +726,407 @@ const GeneralChat = () => {
   };
 
   const onInviteChat = async (userId: string) => {
-    await createInvite(Number(userId));
+    try {
+      await createInvite(Number(userId));
+      toast({ title: "Convite enviado ✅" });
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao enviar convite";
+      toast({ title: msg, variant: "destructive" });
+    }
   };
 
   const onBlock = async (userId: string) => {
-    await blockUser(Number(userId));
-    await loadBlocks();
+    try {
+      await blockUser(Number(userId));
+      await loadBlocks();
+      toast({ title: "Usuário bloqueado" });
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao bloquear";
+      toast({ title: msg, variant: "destructive" });
+    }
   };
 
   const onUnblock = async (userId: string) => {
-    await unblockUser(Number(userId));
-    await loadBlocks();
+    try {
+      await unblockUser(Number(userId));
+      await loadBlocks();
+      toast({ title: "Usuário desbloqueado" });
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao desbloquear";
+      toast({ title: msg, variant: "destructive" });
+    }
   };
 
   const onReport = async (userId: string, reason: string, details?: string | null) => {
-    await createReport({
-      target_user_id: Number(userId),
-      reason,
-      details: details ?? null,
-      context: "PUBLIC_CHAT",
-      conversation_id: null,
-    });
+    try {
+      await createReport({
+        target_user_id: Number(userId),
+        reason,
+        details: details ?? null,
+        context: "PUBLIC_CHAT",
+        conversation_id: null,
+      });
+      toast({ title: "Denúncia enviada" });
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao denunciar";
+      toast({ title: msg, variant: "destructive" });
+    }
   };
 
-  // ✅ long press simples (mobile)
-  const pressTimer = useRef<number | null>(null);
+  const submitReport = async () => {
+    if (!reportUser) return;
+
+    try {
+      await onReport(reportUser.id, reportReason, reportDetails?.trim() ? reportDetails.trim() : null);
+      setReportOpen(false);
+      setReportUser(null);
+      setReportReason(REPORT_REASONS[0]);
+      setReportDetails("");
+    } catch {
+      // toast já sai do onReport
+    }
+  };
+
   const onTouchStartReply = (m: ChatMessageUI) => {
     if (pressTimer.current) window.clearTimeout(pressTimer.current);
     pressTimer.current = window.setTimeout(() => startReply(m), 450);
   };
+
   const onTouchEndReply = () => {
     if (pressTimer.current) window.clearTimeout(pressTimer.current);
     pressTimer.current = null;
   };
 
   return (
-    <div className="h-full w-full">
-      {/* ✅ TOPO FIXO */}
-      <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background px-4 pt-3 pb-2">
-        <SafetyBanner />
+    <div className="h-full w-full bg-background">
+      {/* HEADER */}
+      <div
+        className="fixed top-0 left-0 right-0 z-50 bg-transparent"
+        style={{ boxShadow: "0 1px 0 rgba(0,0,0,0.04)" }}
+      >
+        <div className="h-14 max-w-lg mx-auto bg-[#356548] text-white px-4 flex items-center justify-between">
+          <p className="text-[20px] font-extrabold tracking-tight">Sala Geral</p>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate("/app/members")}
+              className="p-1.5 rounded-full hover:bg-white/10 transition-colors"
+              aria-label="Pesquisar membros"
+              title="Pesquisar membros"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate("/app/safety")}
+              className="p-1.5 rounded-full hover:bg-white/10 transition-colors"
+              aria-label="Segurança"
+              title="Segurança"
+            >
+              <MoreVertical className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* ✅ MIOLO */}
+      {/* LISTA / MIOLO */}
       <div
         ref={listRef}
-        className="overflow-y-auto px-4 py-4 flex flex-col gap-4"
+        className="overflow-y-auto"
         style={{
           position: "fixed",
-          top: topPx,
+          top: HEADER_PX,
           left: 0,
           right: 0,
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0) + previewPx,
-          paddingBottom: GAP_PX,
+          bottom: extraBottomSpace,
         }}
       >
-        {messages.map((msg) => {
-          const isMe = msg.userId === myId;
+        <div className="max-w-lg mx-auto px-4 pt-3 pb-4">
+          {/* AVISO */}
+          <div className="rounded-2xl border border-[#d5ddd6] bg-[#d9e5dd] px-3 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <div className="flex items-start gap-2">
+              <div className="mt-0.5 flex h-5 w-5 items-center justify-center rounded-md bg-[#7da1d8] text-white shrink-0">
+                <Info className="h-3.5 w-3.5" />
+              </div>
+              <p className="text-[12px] leading-5 text-foreground">
+                Converse com todos, mas nunca envie dinheiro ou dados pessoais.
+              </p>
+            </div>
+          </div>
 
-          return (
-            <div
-              key={msg.id}
-              className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                startReply(msg);
-              }}
-              onTouchStart={() => onTouchStartReply(msg)}
-              onTouchEnd={onTouchEndReply}
-              onTouchCancel={onTouchEndReply}
-            >
-              <div className={`flex items-end gap-2 max-w-[85%] ${isMe ? "flex-row-reverse" : ""}`}>
-                {!isMe && (
-                  <button onClick={() => setSelectedUser(msg)} className="shrink-0 flex flex-col items-center">
-                    <img
-                      src={msg.userPhoto || FALLBACK_AVATAR}
-                      alt={msg.userName}
-                      className="w-10 h-10 rounded-full object-cover"
-                      onError={(e) => {
-                        const img = e.currentTarget;
-                        if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-                      }}
-                    />
+          {/* COMUNIDADE */}
+          <section className="pt-5">
+            <div className="mb-3 flex items-center gap-2">
+              <Users2 className="h-4 w-4 text-[#5b2b86]" />
+              <h2 className="text-[17px] font-extrabold text-foreground">Pessoas da comunidade</h2>
+            </div>
 
-                    <span
-                      className={[
-                        "mt-1 text-[11px] font-bold tracking-wide",
-                        isOnline(msg.userId) ? "text-emerald-600" : "text-muted-foreground",
-                      ].join(" ")}
-                      aria-label={isOnline(msg.userId) ? "Online" : "Offline"}
-                    >
-                      {isOnline(msg.userId) ? "Online" : "Offline"}
-                    </span>
-                  </button>
-                )}
+            {communityLoading ? (
+              <div className="text-sm text-muted-foreground">Carregando membros...</div>
+            ) : previewMembers.length === 0 ? (
+              <div className="text-sm text-muted-foreground">Nenhum membro disponível agora.</div>
+            ) : (
+              <>
+                <div className="flex items-start gap-5 overflow-x-auto pb-2 scrollbar-none">
+                  {previewMembers.map((member) => {
+                    const photo = getMemberAvatar(member);
+                    const userUI: SelectedProfileUser = {
+                      id: String(member.id),
+                      name: member.nome,
+                      age: member.idade || 0,
+                      city: member.cidade || "—",
+                      photo,
+                    };
 
-                <div className="min-w-0">
-                  {!isMe && (
-                    <button onClick={() => setSelectedUser(msg)} className="text-left">
-                      <p className="font-bold text-sm">{msg.userName}</p>
-                    </button>
-                  )}
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        onClick={() => setSelectedUser(userUI)}
+                        className="min-w-[64px] flex flex-col items-center text-center"
+                        title={member.nome}
+                      >
+                        <div className="relative">
+                          {photo && photo !== FALLBACK_AVATAR ? (
+                            <img
+                              src={photo}
+                              alt={member.nome}
+                              className="h-14 w-14 rounded-full object-cover bg-[#dfeadf]"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                              }}
+                            />
+                          ) : (
+                            <div className="h-14 w-14 rounded-full bg-[#dfeadf] flex items-center justify-center text-[#3b7a57] text-[22px] font-medium">
+                              {getNameInitial(member.nome)}
+                            </div>
+                          )}
 
-                  <div className="mt-1">
+                          <span
+                            className={[
+                              "absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-background",
+                              isOnline(member.id) ? "bg-emerald-500" : "bg-muted-foreground/35",
+                            ].join(" ")}
+                            title={isOnline(member.id) ? "Online" : "Offline"}
+                          />
+                        </div>
+
+                        <p className="mt-2 text-[13px] leading-tight font-medium line-clamp-1 max-w-[78px]">
+                          {member.nome}
+                        </p>
+                        <p className="text-[12px] text-muted-foreground">{member.idade || 0} anos</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => navigate("/app/members")}
+                  className="mt-1 text-[15px] font-semibold text-[#28a745]"
+                >
+                  Ver todos os membros →
+                </button>
+              </>
+            )}
+          </section>
+
+          {/* MENSAGENS */}
+          <section className="pt-4 flex flex-col gap-4">
+            {messages.map((msg) => {
+              const isMe = msg.userId === myId;
+              const userBlocked = blockedIds.has(Number(msg.userId));
+
+              return (
+                <div
+                  key={msg.id}
+                  className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    startReply(msg);
+                  }}
+                  onTouchStart={() => onTouchStartReply(msg)}
+                  onTouchEnd={onTouchEndReply}
+                  onTouchCancel={onTouchEndReply}
+                >
+                  <div className="max-w-[82%] min-w-0">
                     <div
                       className={[
-                        "rounded-2xl px-4 py-3 inline-block max-w-full",
-                        "text-white",
-                        isMe ? "bg-emerald-600 rounded-tr-md" : "bg-[rgb(99,99,147)] rounded-tl-md",
+                        "rounded-[18px] px-4 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.05)]",
+                        isMe
+                          ? "bg-[#d9e5dd] text-foreground rounded-br-[8px]"
+                          : "bg-white border border-[#e8e8e8] text-foreground rounded-bl-[8px]",
                       ].join(" ")}
                     >
-                      {/* ✅ Reply preview dentro da bolha */}
-                      {msg.replyPreview && (
-                        <div className="mb-2 rounded-xl bg-black/15 px-3 py-2 border-l-4 border-white/40">
-                          <p className="text-[12px] font-extrabold text-white/95">
-                            Respondendo a {msg.replyPreview.senderName}
-                          </p>
-                          <p className="text-[12px] text-white/85 line-clamp-2">{msg.replyPreview.snippet}</p>
-                        </div>
-                      )}
-
-                      {/* ✅ NOVO: render do áudio (se existir) */}
-                      {msg.audioUrl && (
-                        <div className="mb-2">
-                          <div className="rounded-xl bg-black/10 border border-white/15 px-3 py-2">
-                            <div className="flex items-center justify-between gap-3 mb-1">
-                              <p className="text-[12px] font-extrabold text-white/90">🎙 Áudio</p>
-
-                              {formatDuration(msg.audioDurationMs) && (
-                                <p className="text-[12px] font-bold text-white/75">
-                                  {formatDuration(msg.audioDurationMs)}
-                                </p>
-                              )}
-                            </div>
-
-                            <audio
-                              controls
-                              preload="metadata"
-                              src={resolvePhotoUrl(msg.audioUrl) || msg.audioUrl}
-                              className="w-full min-w-[220px] max-w-[520px]"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {/* texto */}
-                      {msg.text?.trim() ? <p className="whitespace-pre-wrap break-words">{msg.text}</p> : null}
-
-                      <MessageReactions
-                        reactions={msg.reactions || []}
-                        onReact={(emoji) => onReactMessage(msg.id, emoji)}
-                      />
-
-                      <div className="mt-2 flex items-center justify-between gap-3">
+                      {/* topo */}
+                      <div className="flex items-center gap-2 mb-2">
                         <button
                           type="button"
-                          onClick={() => startReply(msg)}
-                          className="text-[12px] font-bold text-white/90 hover:text-white flex items-center gap-2"
-                          aria-label="Responder esta mensagem"
+                          onClick={() => openProfileFromMessage(msg)}
+                          className="shrink-0"
+                          title={msg.userName}
                         >
-                          <CornerUpLeft className="h-4 w-4" />
-                          Responder
+                          <img
+                            src={msg.userPhoto || FALLBACK_AVATAR}
+                            alt={msg.userName}
+                            className="h-10 w-10 rounded-full object-cover bg-[#dfeadf]"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                            }}
+                          />
                         </button>
 
-                        <p className="text-[11px] text-white/70 text-right">{formatTime(msg.timestamp)}</p>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => openProfileFromMessage(msg)}
+                                className="text-left"
+                              >
+                                <p className="text-[14px] font-bold leading-none text-foreground truncate">
+                                  {msg.userName}
+                                </p>
+                              </button>
+
+                              <p className="mt-1 text-[11px] leading-none text-muted-foreground truncate">
+                                {msg.userCity || "—"}
+                                {isMe ? " · Você" : ""}
+                                {!isMe && isOnline(msg.userId) ? " · Online" : ""}
+                                {userBlocked ? " · Bloqueado" : ""}
+                              </p>
+                            </div>
+
+                            <span className="shrink-0 text-[11px] text-muted-foreground">
+                              {formatTime(msg.timestamp)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* corpo */}
+                      <div className="pt-1">
+                        {msg.replyPreview && (
+                          <div
+                            className={[
+                              "mb-3 rounded-xl px-3 py-2 border-l-4",
+                              isMe
+                                ? "bg-black/5 border-[#7fa38d]"
+                                : "bg-[#f4f5f4] border-[#cfd7d1]",
+                            ].join(" ")}
+                          >
+                            <p className="text-[12px] font-bold text-foreground">
+                              Respondendo a {msg.replyPreview.senderName}
+                            </p>
+                            <p className="text-[12px] text-muted-foreground line-clamp-2">
+                              {msg.replyPreview.snippet}
+                            </p>
+                          </div>
+                        )}
+
+                        {msg.audioUrl && (
+                          <div className={msg.replyPreview ? "mb-3" : "mb-2"}>
+                            <div className="rounded-xl border border-black/10 bg-black/5 px-3 py-2">
+                              <div className="mb-1 flex items-center justify-between gap-3">
+                                <p className="text-[12px] font-bold text-foreground">🎙 Áudio</p>
+                                {formatDuration(msg.audioDurationMs) && (
+                                  <p className="text-[12px] text-muted-foreground">
+                                    {formatDuration(msg.audioDurationMs)}
+                                  </p>
+                                )}
+                              </div>
+
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={resolvePhotoUrl(msg.audioUrl) || msg.audioUrl}
+                                className="w-full min-w-[220px] max-w-[520px]"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {msg.text?.trim() ? (
+                          <p className="whitespace-pre-wrap break-words text-[15px] leading-6">
+                            {msg.text}
+                          </p>
+                        ) : null}
+
+                        <div className="mt-3">
+                          <MessageReactions
+                            reactions={msg.reactions || []}
+                            onReact={(emoji) => onReactMessage(msg.id, emoji)}
+                          />
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-muted-foreground">
+                          {!isMe && (
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 hover:text-primary"
+                              onClick={() => onInviteChat(msg.userId)}
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" />
+                              Conversar
+                            </button>
+                          )}
+
+                          {!isMe && !userBlocked && (
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 hover:text-destructive"
+                              onClick={() => onBlock(msg.userId)}
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              Bloquear
+                            </button>
+                          )}
+
+                          {!isMe && userBlocked && (
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 hover:text-primary"
+                              onClick={() => onUnblock(msg.userId)}
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              Desbloquear
+                            </button>
+                          )}
+
+                          {!isMe && (
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 hover:text-destructive"
+                              onClick={() => openReportForMessage(msg)}
+                            >
+                              <Flag className="h-3.5 w-3.5" />
+                              Denunciar
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1.5 hover:text-primary"
+                            onClick={() => startReply(msg)}
+                          >
+                            <CornerUpLeft className="h-3.5 w-3.5" />
+                            Responder
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
-          );
-        })}
+              );
+            })}
 
-        <div ref={bottomRef} />
+            <div ref={bottomRef} />
+          </section>
+        </div>
 
         {showScrollDown && (
           <button
@@ -840,7 +1138,7 @@ const GeneralChat = () => {
             }}
             className="fixed z-50 left-1/2 -translate-x-1/2"
             style={{
-              bottom: BOTTOM_NAV_PX + COMPOSER_PX + 10 + (replyingTo ? REPLY_BAR_PX : 0) + previewPx,
+              bottom: extraBottomSpace + 10,
             }}
             aria-label="Ir para a mensagem mais recente"
           >
@@ -852,14 +1150,17 @@ const GeneralChat = () => {
         )}
       </div>
 
-      {/* ✅ Reply bar acima do input */}
+      {/* REPLY BAR */}
       {replyingTo && (
         <div
           className="fixed left-0 right-0 z-50"
-          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + previewPx, height: REPLY_BAR_PX }}
+          style={{
+            bottom: BOTTOM_NAV_PX + COMPOSER_PX + FLOAT_GAP_PX + (pendingAudio ? AUDIO_PREVIEW_PX + FLOAT_GAP_PX : 0),
+            height: REPLY_BAR_PX,
+          }}
         >
-          <div className="h-full px-4 pb-2 flex items-end">
-            <div className="max-w-2xl mx-auto w-full">
+          <div className="h-full px-4 pb-3 flex items-end">
+            <div className="max-w-lg mx-auto w-full">
               <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg">
                 <div className="px-4 py-3 flex items-center gap-3">
                   <div className="shrink-0 rounded-xl bg-muted p-2">
@@ -868,7 +1169,9 @@ const GeneralChat = () => {
 
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-extrabold truncate">Respondendo a {replyingTo.userName}</p>
-                    <p className="text-xs text-muted-foreground truncate">{replyingTo.text}</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {replyingTo.text || "Mensagem com áudio"}
+                    </p>
                   </div>
 
                   <Button
@@ -888,36 +1191,39 @@ const GeneralChat = () => {
         </div>
       )}
 
-      {/* ✅ NOVO: preview de áudio antes de enviar */}
+      {/* PREVIEW ÁUDIO */}
       {pendingAudio && (
         <div
           className="fixed left-0 right-0 z-50"
-          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: 140 }}
+          style={{
+            bottom: BOTTOM_NAV_PX + COMPOSER_PX + FLOAT_GAP_PX,
+            height: AUDIO_PREVIEW_PX,
+          }}
         >
-          <div className="h-full px-4 pb-2 flex items-end">
-            <div className="max-w-2xl mx-auto w-full">
-              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-                <div className="w-full sm:w-auto sm:min-w-[140px]">
+          <div className="h-full px-4 pb-3 flex items-end">
+            <div className="max-w-lg mx-auto w-full">
+              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-3 flex flex-col gap-3">
+                <div className="w-full">
                   <p className="text-xs font-extrabold mb-1">🎙️ Áudio pronto</p>
                   <p className="text-[11px] text-muted-foreground">{formatDuration(pendingAudioMs) || "—"}</p>
                 </div>
 
-                <div className="w-full sm:flex-1 sm:min-w-0">
+                <div className="w-full">
                   {pendingAudioUrl ? (
                     <audio
                       controls
                       preload="metadata"
                       src={pendingAudioUrl}
-                      className="w-full sm:min-w-[220px] sm:max-w-[520px]"
+                      className="w-full"
                     />
                   ) : null}
                 </div>
 
-                <div className="w-full flex gap-2 sm:w-auto sm:ml-auto">
+                <div className="w-full flex gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    className="h-10 flex-1 sm:flex-none"
+                    className="h-10 flex-1"
                     onClick={() => setPendingAudio(null)}
                     disabled={isSendingAudio}
                     title="Cancelar"
@@ -927,7 +1233,7 @@ const GeneralChat = () => {
 
                   <Button
                     type="button"
-                    className="h-10 flex-1 sm:flex-none"
+                    className="h-10 flex-1"
                     onClick={sendPendingAudio}
                     disabled={isSendingAudio}
                     title="Enviar áudio"
@@ -941,20 +1247,36 @@ const GeneralChat = () => {
         </div>
       )}
 
-      {/* ✅ Suggestions */}
+      {/* SUGESTÕES */}
       <div
         className="fixed left-0 right-0 z-40 bg-background"
         style={{
-          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0) + previewPx,
+          bottom:
+            BOTTOM_NAV_PX +
+            COMPOSER_PX +
+            FLOAT_GAP_PX +
+            (replyingTo ? REPLY_BAR_PX + FLOAT_GAP_PX : 0) +
+            (pendingAudio ? AUDIO_PREVIEW_PX + FLOAT_GAP_PX : 0),
         }}
       >
-        <ChatSuggestions type="public" hasSentFirstMessage={hasSentFirstMessage} onSelect={(value) => setText(value)} />
+        {!pendingAudio && (
+          <div className="max-w-lg mx-auto">
+            <ChatSuggestions
+              type="public"
+              hasSentFirstMessage={hasSentFirstMessage}
+              onSelect={(value) => setText(value)}
+            />
+          </div>
+        )}
       </div>
 
-      {/* ✅ INPUT FIXO */}
-      <div className="fixed left-0 right-0 z-50 border-t border-border bg-card" style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}>
-        <div className="h-full px-4 py-2 flex items-center">
-          <div className="flex gap-3 max-w-2xl mx-auto w-full items-center">
+      {/* INPUT */}
+      <div
+        className="fixed left-0 right-0 z-50 border-t border-border bg-card"
+        style={{ bottom: BOTTOM_NAV_PX, minHeight: COMPOSER_PX }}
+      >
+        <div className="max-w-lg mx-auto px-4 py-3">
+          <div className="flex items-center gap-3">
             <div className="relative flex-1">
               <EmojiPicker
                 disabled={isSendingAudio || isRecording || !!pendingAudio}
@@ -968,34 +1290,42 @@ const GeneralChat = () => {
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !isRecording && sendMessage()}
-                placeholder={isRecording ? "Gravando... (aperte ■ para parar)" : "Digite sua mensagem..."}
-                className="min-h-[48px] text-base w-full pl-12"
+                placeholder={
+                  isRecording
+                    ? `Gravando... ${formatDuration(recordingMs) || ""}`.trim()
+                    : "Digite sua mensagem..."
+                }
+                className="h-12 w-full rounded-full border-0 bg-muted pl-12 pr-4 text-sm shadow-none"
                 disabled={isSendingAudio || isRecording || !!pendingAudio}
               />
             </div>
 
-            <Button
+            <button
+              type="button"
+              onClick={() => (isRecording ? stopRecording() : startRecording())}
+              disabled={isSendingAudio || !!pendingAudio}
+              title={isRecording ? "Parar gravação" : "Gravar áudio"}
+              aria-label={isRecording ? "Parar gravação" : "Gravar áudio"}
+              className={[
+                "flex h-10 w-10 items-center justify-center rounded-full transition-colors",
+                isRecording
+                  ? "bg-red-500 text-white"
+                  : "bg-transparent text-muted-foreground hover:bg-muted",
+              ].join(" ")}
+            >
+              {isRecording ? <Square className="h-4.5 w-4.5" /> : <Mic className="h-5 w-5" />}
+            </button>
+
+            <button
+              type="button"
               onClick={sendMessage}
-              className="min-h-[48px] min-w-[48px] px-4"
               disabled={isSendingAudio || isRecording || !!pendingAudio || !text.trim()}
               title="Enviar"
               aria-label="Enviar"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#39a55a] text-white disabled:opacity-50"
             >
-              <Send className="h-5 w-5" />
-            </Button>
-
-            {/* 🎙️ Áudio (lado direito) */}
-            <Button
-              type="button"
-              variant={isRecording ? "destructive" : "outline"}
-              className="min-h-[48px] min-w-[48px] px-0"
-              onClick={() => (isRecording ? stopRecording() : startRecording())}
-              disabled={isSendingAudio || !!pendingAudio}
-              title={isRecording ? "Parar e preparar áudio" : "Gravar áudio"}
-              aria-label={isRecording ? "Parar gravação" : "Gravar áudio"}
-            >
-              {isRecording ? <Square className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-            </Button>
+              <Send className="h-4.5 w-4.5" />
+            </button>
           </div>
         </div>
       </div>
@@ -1006,11 +1336,11 @@ const GeneralChat = () => {
         user={
           selectedUser
             ? {
-              id: selectedUser.userId,
-              name: selectedUser.userName,
-              age: selectedUser.userAge || 0,
-              city: selectedUser.userCity || "—",
-              photo: selectedUser.userPhoto || FALLBACK_AVATAR,
+              id: selectedUser.id,
+              name: selectedUser.name,
+              age: selectedUser.age || 0,
+              city: selectedUser.city || "—",
+              photo: selectedUser.photo || FALLBACK_AVATAR,
             }
             : null
         }
@@ -1020,6 +1350,97 @@ const GeneralChat = () => {
         onUnblock={onUnblock}
         onReport={onReport}
       />
+
+      {/* MODAL DENÚNCIA */}
+      {reportOpen && reportUser && (
+        <div className="fixed inset-0 z-[120] bg-black/45 flex items-end justify-center px-4 py-4">
+          <div className="w-full max-w-md bg-card rounded-[28px] border border-border overflow-hidden shadow-2xl">
+            <div className="px-5 py-5 flex items-center justify-between border-b border-border">
+              <p className="text-[18px] font-extrabold text-foreground">Perfil</p>
+
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-muted"
+                aria-label="Fechar"
+                title="Fechar"
+              >
+                <X className="h-6 w-6 text-foreground" />
+              </button>
+            </div>
+
+            <div className="px-5 py-5 max-h-[78vh] overflow-y-auto">
+              <div className="flex items-center gap-4 mb-6">
+                <img
+                  src={reportUser.photo || FALLBACK_AVATAR}
+                  alt={reportUser.name}
+                  className="w-20 h-20 rounded-full object-cover bg-muted"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                  }}
+                />
+
+                <div className="min-w-0">
+                  <p className="text-[18px] font-extrabold truncate">{reportUser.name}</p>
+                  <p className="text-[14px] text-muted-foreground truncate">
+                    {reportUser.age ? `${reportUser.age} anos` : "—"} · {reportUser.city || "—"}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-[16px] font-extrabold mb-3">Motivo da denúncia</p>
+
+              <div className="space-y-3">
+                {REPORT_REASONS.map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => setReportReason(reason)}
+                    className={[
+                      "w-full text-left rounded-2xl border px-5 py-4 text-[15px] font-medium transition",
+                      reportReason === reason
+                        ? "border-[#5c8b6f] bg-[#edf3ef] text-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted/40",
+                    ].join(" ")}
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-5">
+                <p className="text-[16px] font-extrabold mb-3">Detalhes (opcional)</p>
+
+                <textarea
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  className="w-full min-h-[110px] rounded-2xl border border-border bg-background px-4 py-4 text-[15px] outline-none resize-none"
+                  placeholder="Descreva rapidamente o que aconteceu (se quiser)."
+                />
+              </div>
+
+              <div className="mt-6 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(false)}
+                  className="h-12 flex-1 rounded-full border border-border bg-background text-foreground font-medium"
+                >
+                  Voltar
+                </button>
+
+                <button
+                  type="button"
+                  onClick={submitReport}
+                  className="h-12 flex-1 rounded-full bg-[#eda51c] text-white font-semibold"
+                >
+                  Enviar denúncia
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

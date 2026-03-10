@@ -4,9 +4,20 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowLeft, Send, ShieldOff, ShieldCheck, Flag, CornerUpLeft, Paperclip, X, Mic, Square } from "lucide-react";
+import {
+  ArrowLeft,
+  Send,
+  ShieldOff,
+  ShieldCheck,
+  Flag,
+  CornerUpLeft,
+  Paperclip,
+  X,
+  Mic,
+  Square,
+  Info,
+} from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import SafetyBanner from "@/components/SafetyBanner";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError } from "@/lib/api";
 import {
@@ -64,10 +75,13 @@ const toUi = (m: ApiPrivateMessage): PrivateMessageUI => ({
   timestamp: m.created_at,
   replyToMessageId: m.reply_to_message_id ? String(m.reply_to_message_id) : null,
   replyPreview: m.reply_preview
-    ? { id: String(m.reply_preview.id), senderName: m.reply_preview.sender_nome, snippet: m.reply_preview.content_snippet }
+    ? {
+      id: String(m.reply_preview.id),
+      senderName: m.reply_preview.sender_nome,
+      snippet: m.reply_preview.content_snippet,
+    }
     : null,
   reactions: m.reactions || [],
-
 });
 
 type NavState = {
@@ -88,9 +102,9 @@ const reasons = [
 ];
 
 const BOTTOM_NAV_PX = 72;
-const COMPOSER_PX = 64;
-const GAP_PX = 12;
-const REPLY_BAR_PX = 72;
+const COMPOSER_PX = 74;
+const GAP_PX = 10;
+const REPLY_BAR_PX = 78;
 const TOP_FALLBACK_PX = 132;
 
 const Conversation = () => {
@@ -101,6 +115,7 @@ const Conversation = () => {
 
   const { user } = useAuth();
   const { toast } = useToast();
+
   const [emojiOpen, setEmojiOpen] = useState(false);
 
   const convoIdNum = Number(conversationId || 0);
@@ -163,19 +178,16 @@ const Conversation = () => {
   const [replyingTo, setReplyingTo] = useState<PrivateMessageUI | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // ✅ NOVO: upload state
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingImage, setPendingImage] = useState<File | null>(null);
   const [pendingImageUrl, setPendingImageUrl] = useState<string>("");
   const [isSendingImage, setIsSendingImage] = useState(false);
 
-  // ✅ NOVO: gravação de áudio
   const [isRecording, setIsRecording] = useState(false);
   const [recordingMs, setRecordingMs] = useState(0);
   const recordingMsRef = useRef(0);
   const [isSendingAudio, setIsSendingAudio] = useState(false);
 
-  // ✅ NOVO: preview de áudio antes de enviar
   const [pendingAudio, setPendingAudio] = useState<File | null>(null);
   const [pendingAudioUrl, setPendingAudioUrl] = useState<string>("");
   const [pendingAudioMs, setPendingAudioMs] = useState<number>(0);
@@ -236,10 +248,7 @@ const Conversation = () => {
 
   usePresencePing(60_000);
 
-  const presenceIds = useMemo(
-    () => (otherUser?.id ? [otherUser.id] : []),
-    [otherUser?.id]
-  );
+  const presenceIds = useMemo(() => (otherUser?.id ? [otherUser.id] : []), [otherUser?.id]);
 
   const { isOnline: isOtherOnline, lastSeenAt: otherLastSeenAt } = usePresence(
     presenceIds,
@@ -326,7 +335,9 @@ const Conversation = () => {
           name: state.otherUserName,
           photo,
           age: state.otherUserAge ?? cached?.age,
-          city: (state.otherUserCity != null ? String(state.otherUserCity) : undefined) ?? cached?.city,
+          city:
+            (state.otherUserCity != null ? String(state.otherUserCity) : undefined) ??
+            cached?.city,
         });
 
         upsertUserCache({
@@ -334,7 +345,9 @@ const Conversation = () => {
           name: state.otherUserName,
           photo: state.otherUserPhoto || cached?.photo,
           age: state.otherUserAge ?? cached?.age,
-          city: (state.otherUserCity != null ? String(state.otherUserCity) : undefined) ?? cached?.city,
+          city:
+            (state.otherUserCity != null ? String(state.otherUserCity) : undefined) ??
+            cached?.city,
         });
 
         return;
@@ -355,7 +368,10 @@ const Conversation = () => {
             name: match.other_user_nome,
             photo,
             age: match.other_user_idade ?? c2?.age,
-            city: (match.other_user_cidade != null ? String(match.other_user_cidade) : undefined) ?? c2?.city,
+            city:
+              (match.other_user_cidade != null
+                ? String(match.other_user_cidade)
+                : undefined) ?? c2?.city,
           });
 
           upsertUserCache({
@@ -363,7 +379,10 @@ const Conversation = () => {
             name: match.other_user_nome,
             photo: match.other_user_foto_url || c2?.photo,
             age: match.other_user_idade ?? c2?.age,
-            city: (match.other_user_cidade != null ? String(match.other_user_cidade) : undefined) ?? c2?.city,
+            city:
+              (match.other_user_cidade != null
+                ? String(match.other_user_cidade)
+                : undefined) ?? c2?.city,
           });
         }
       } catch {
@@ -389,9 +408,9 @@ const Conversation = () => {
         const ui = res.items.map(toUi);
         setMessages(ui);
 
-        // ✅ só conta como "primeira mensagem enviada" se EU já mandei algo nessa conversa
         const iSentAlready =
-          !!myId && ui.some((m) => m.senderId === myId && (!!m.text?.trim() || !!m.imageUrl || !!m.audioUrl));
+          !!myId &&
+          ui.some((m) => m.senderId === myId && (!!m.text?.trim() || !!m.imageUrl || !!m.audioUrl));
         setHasSentFirstMessage(iSentAlready);
 
         const maxId = res.items.reduce((acc, it) => Math.max(acc, it.id), 0);
@@ -409,7 +428,6 @@ const Conversation = () => {
             });
           }
         });
-
       } catch {
         toast({ title: "Conversa não encontrada ou sem acesso.", variant: "destructive" });
       }
@@ -438,8 +456,6 @@ const Conversation = () => {
 
     async function tick() {
       if (!alive) return;
-
-      // ✅ só faz polling se a aba estiver visível
       if (document.visibilityState !== "visible") return;
 
       try {
@@ -462,7 +478,6 @@ const Conversation = () => {
       }
     }
 
-    // ✅ roda uma vez na entrada
     tick();
 
     const interval = setInterval(tick, 10_000);
@@ -502,10 +517,6 @@ const Conversation = () => {
       // ignore
     }
 
-    // ⚠️ cleanup NÃO deve chamar stop() aqui
-    // stop() deve ser chamado só no stopRecording()
-    // aqui a gente só limpa timers/streams/refs
-
     try {
       mediaStreamRef.current?.getTracks()?.forEach((t) => t.stop());
     } catch {
@@ -518,7 +529,6 @@ const Conversation = () => {
     setIsRecording(false);
   };
 
-  // ✅ NOVO: garante que o microfone e timers sejam encerrados ao sair da tela
   useEffect(() => {
     return () => {
       cleanupRecorder();
@@ -529,30 +539,29 @@ const Conversation = () => {
   const startRecording = async () => {
     if (isSendingImage || isSendingAudio) return;
 
-    // ✅ AQUI (logo no começo)
     if (typeof MediaRecorder === "undefined") {
       toast({
-        title: "Seu navegador não suporta gravação de áudio aqui (Safari/iPhone).",
+        title: "Seu navegador não suporta gravação de áudio aqui.",
         variant: "destructive",
       });
       return;
     }
-
 
     if (!navigator.mediaDevices?.getUserMedia) {
       toast({ title: "Seu navegador não suporta gravação de áudio.", variant: "destructive" });
       return;
     }
 
-    // não mistura com imagem pendente
     if (pendingImage) {
       toast({ title: "Remova a imagem antes de gravar um áudio.", variant: "destructive" });
       return;
     }
 
-    // não mistura com áudio pendente
     if (pendingAudio) {
-      toast({ title: "Envie ou cancele o áudio pendente antes de gravar outro.", variant: "destructive" });
+      toast({
+        title: "Envie ou cancele o áudio pendente antes de gravar outro.",
+        variant: "destructive",
+      });
       return;
     }
 
@@ -560,7 +569,6 @@ const Conversation = () => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
-      // tenta webm (chrome/edge), se der ruim o catch pega
       const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : MediaRecorder.isTypeSupported("audio/webm")
@@ -626,25 +634,6 @@ const Conversation = () => {
     }
   };
 
-  const sendImageOnly = async (file: File) => {
-    if (!convoIdNum) return;
-    setIsSendingImage(true);
-    try {
-      const sent = await uploadPrivateImage(convoIdNum, file);
-      setMessages((prev) => [...prev, toUi(sent)]);
-      setHasSentFirstMessage(true);
-      lastIdRef.current = Math.max(lastIdRef.current, sent.id);
-      stickToBottomRef.current = true;
-      scrollToBottom("smooth");
-      setPendingImage(null);
-    } catch (e) {
-      const msg = e instanceof ApiError ? e.detail : "Falha ao enviar imagem";
-      toast({ title: msg, variant: "destructive" });
-    } finally {
-      setIsSendingImage(false);
-    }
-  };
-
   const sendPendingAudio = async () => {
     if (!convoIdNum || !pendingAudio) return;
 
@@ -696,13 +685,12 @@ const Conversation = () => {
     try {
       const replyId = replyingTo ? Number(replyingTo.id) : null;
 
-      // ✅ Se tem imagem selecionada, manda TUDO JUNTO (1 mensagem só)
       if (pendingImage) {
         setIsSendingImage(true);
 
         const sent = await sendPrivateMessageMultipart(
           convoIdNum,
-          text.trim() || "",   // pode ser vazio
+          text.trim() || "",
           pendingImage,
           replyId
         );
@@ -720,7 +708,6 @@ const Conversation = () => {
         return;
       }
 
-      // ✅ Sem imagem: mantém JSON normal
       const sent = await sendPrivateMessage(convoIdNum, text.trim(), replyId);
       setMessages((prev) => [...prev, toUi(sent)]);
       setText("");
@@ -812,23 +799,28 @@ const Conversation = () => {
     pressTimer.current = null;
   };
 
-  // ✅ NOVO: altura dinâmica do preview (imagem x áudio)
-  const previewPx = pendingAudio ? 140 : pendingImage ? 86 : 0;
+  const previewPx = pendingAudio ? 148 : pendingImage ? 96 : 0;
 
   return (
-    <div className="h-full w-full">
-      {/* ✅ TOPO FIXO */}
-      <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-background">
-        <div className="bg-card border-b border-border px-4 py-3 flex items-center gap-3">
-          <button onClick={() => navigate("/app/messages")}>
-            <ArrowLeft className="h-6 w-6" />
+    <div className="h-full w-full bg-[#f5f6f5]">
+      {/* TOPO */}
+      <div ref={topRef} className="fixed top-0 left-0 right-0 z-50 bg-transparent">
+        <div className="max-w-lg mx-auto bg-[#356548] text-white px-4 py-3 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate("/app/messages")}
+            className="rounded-full p-1 hover:bg-white/10 transition-colors"
+            aria-label="Voltar"
+            title="Voltar"
+          >
+            <ArrowLeft className="h-5 w-5" />
           </button>
 
-          <div className="relative">
+          <div className="relative shrink-0">
             <img
               src={otherUser?.photo || FALLBACK_AVATAR}
-              alt={otherUser?.name || "User"}
-              className="w-10 h-10 rounded-full object-cover"
+              alt={otherUser?.name || "Usuário"}
+              className="h-11 w-11 rounded-full object-cover bg-[#dfeadf]"
               onError={(e) => {
                 const img = e.currentTarget;
                 if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
@@ -837,204 +829,221 @@ const Conversation = () => {
             {otherUser?.id && (
               <span
                 className={[
-                  "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background",
-                  isOtherOnline(otherUser.id) ? "bg-emerald-500" : "bg-muted-foreground/40",
+                  "absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-[#356548]",
+                  isOtherOnline(otherUser.id) ? "bg-emerald-400" : "bg-white/30",
                 ].join(" ")}
                 title={isOtherOnline(otherUser.id) ? "Online" : "Offline"}
               />
             )}
           </div>
 
-          <div className="flex-1 min-w-0">
-            <p className="font-bold truncate">{otherUser?.name || "Conversa"}</p>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[18px] font-extrabold leading-none">
+              {otherUser?.name || "Conversa"}
+            </p>
 
-            <p className="text-xs text-muted-foreground truncate">
+            <p className="mt-1 truncate text-[13px] text-white/90">
+              {[otherUser?.age ? `${otherUser.age} anos` : null, otherUser?.city ?? null]
+                .filter(Boolean)
+                .join(" · ") || "—"}
+            </p>
+
+            <p className="truncate text-[12px] text-white/75">
               {otherUser?.id
                 ? isOtherOnline(otherUser.id)
                   ? "Online agora"
                   : `Visto ${formatSeen(otherLastSeenAt(otherUser.id))}`
                 : "—"}
             </p>
-
-            {(otherUser?.age || otherUser?.city) && (
-              <p className="text-xs text-muted-foreground truncate">
-                {[otherUser?.age ? `${otherUser.age} anos` : null, otherUser?.city ?? null].filter(Boolean).join(" · ")}
-              </p>
-            )}
           </div>
 
           <button
             onClick={handleBlockToggle}
-            className="px-2 py-1 flex items-center gap-2 text-muted-foreground hover:text-destructive"
+            className="rounded-full p-1.5 hover:bg-white/10 transition-colors"
             title={otherIsBlocked ? "Desbloquear" : "Bloquear"}
+            aria-label={otherIsBlocked ? "Desbloquear" : "Bloquear"}
           >
             {otherIsBlocked ? <ShieldCheck className="h-5 w-5" /> : <ShieldOff className="h-5 w-5" />}
-            <span className="text-sm font-semibold hidden sm:inline">
-              {otherIsBlocked ? "Desbloquear" : "Bloquear"}
-            </span>
           </button>
 
           <button
             onClick={() => setReportOpen(true)}
-            className="px-2 py-1 flex items-center gap-2 text-muted-foreground hover:text-destructive"
+            className="rounded-full p-1.5 hover:bg-white/10 transition-colors"
             title="Denunciar"
+            aria-label="Denunciar"
           >
             <Flag className="h-5 w-5" />
-            <span className="text-sm font-semibold hidden sm:inline">Denunciar</span>
           </button>
-        </div>
-
-        <div className="px-4 pt-3 pb-3">
-          <SafetyBanner compact />
         </div>
       </div>
 
-      {/* ✅ MIOLO */}
+      {/* MIOLO */}
       <div
         ref={listRef}
-        className="overflow-y-auto px-4 py-4 flex flex-col gap-3"
+        className="overflow-y-auto"
         style={{
           position: "fixed",
           top: topPx,
           left: 0,
           right: 0,
-          bottom:
-            BOTTOM_NAV_PX +
-            COMPOSER_PX +
-            (replyingTo ? REPLY_BAR_PX : 0) +
-            previewPx,
-          paddingBottom: GAP_PX,
+          bottom: BOTTOM_NAV_PX + COMPOSER_PX + (replyingTo ? REPLY_BAR_PX : 0) + previewPx + GAP_PX,
         }}
       >
-        {messages.length === 0 ? (
-          <p className="text-center text-muted-foreground py-8">Envie uma mensagem para iniciar a conversa.</p>
-        ) : (
-          messages.map((msg) => {
-            const isMe = msg.senderId === myId;
+        <div className="max-w-lg mx-auto px-4 pt-4 pb-4">
+          <div className="rounded-2xl border border-[#d5ddd6] bg-[#d9e5dd] px-4 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <div className="flex items-start gap-2">
+              <div className="mt-0.5 flex h-5 w-5 items-center justify-center rounded-md bg-[#7da1d8] text-white shrink-0">
+                <Info className="h-3.5 w-3.5" />
+              </div>
+              <p className="text-[12px] leading-5 text-foreground">
+                Nunca envie dinheiro, códigos ou dados pessoais para desconhecidos.
+              </p>
+            </div>
+          </div>
 
-            return (
-              <div
-                key={msg.id}
-                className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  startReply(msg);
-                }}
-                onTouchStart={() => onTouchStartReply(msg)}
-                onTouchEnd={onTouchEndReply}
-                onTouchCancel={onTouchEndReply}
-              >
-                <div className="min-w-0 max-w-[85%]">
-                  <div className="mt-1">
-                    <div
-                      className={[
-                        "rounded-2xl px-4 py-3 inline-block max-w-full",
-                        "text-white",
-                        isMe ? "bg-emerald-600 rounded-tr-md" : "bg-[rgb(99,99,147)] rounded-tl-md",
-                      ].join(" ")}
-                    >
-                      {msg.replyPreview && (
-                        <div className="mb-2 rounded-xl bg-black/15 px-3 py-2 border-l-4 border-white/40">
-                          <p className="text-[12px] font-extrabold text-white/95">
-                            Respondendo a {msg.replyPreview.senderName}
+          <div className="mt-4 flex flex-col gap-4">
+            {messages.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Envie uma mensagem para iniciar a conversa.
+              </p>
+            ) : (
+              messages.map((msg) => {
+                const isMe = msg.senderId === myId;
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex w-full ${isMe ? "justify-end" : "justify-start"}`}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      startReply(msg);
+                    }}
+                    onTouchStart={() => onTouchStartReply(msg)}
+                    onTouchEnd={onTouchEndReply}
+                    onTouchCancel={onTouchEndReply}
+                  >
+                    <div className="max-w-[78%] min-w-0">
+                      <div
+                        className={[
+                          "rounded-[18px] px-4 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.05)]",
+                          isMe
+                            ? "bg-[#d9e5dd] text-foreground rounded-br-[8px]"
+                            : "bg-white border border-[#e8e8e8] text-foreground rounded-bl-[8px]",
+                        ].join(" ")}
+                      >
+                        {msg.replyPreview && (
+                          <div
+                            className={[
+                              "mb-3 rounded-xl px-3 py-2 border-l-4",
+                              isMe
+                                ? "bg-black/5 border-[#7fa38d]"
+                                : "bg-[#f4f5f4] border-[#cfd7d1]",
+                            ].join(" ")}
+                          >
+                            <p className="text-[12px] font-bold text-foreground">
+                              Respondendo a {msg.replyPreview.senderName}
+                            </p>
+                            <p className="text-[12px] text-muted-foreground line-clamp-2">
+                              {msg.replyPreview.snippet}
+                            </p>
+                          </div>
+                        )}
+
+                        {msg.imageUrl && (
+                          <div className={msg.replyPreview ? "mb-3" : "mb-2"}>
+                            <button
+                              type="button"
+                              className="block"
+                              onClick={() => {
+                                const src = resolvePhotoUrl(msg.imageUrl) || msg.imageUrl;
+                                setImgSrc(src);
+                                setImgOpen(true);
+                              }}
+                              aria-label="Ampliar imagem"
+                              title="Clique para ampliar"
+                            >
+                              <img
+                                src={resolvePhotoUrl(msg.imageUrl) || msg.imageUrl}
+                                alt="Imagem enviada"
+                                className="max-w-full rounded-xl border border-black/10 cursor-zoom-in"
+                                loading="lazy"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                                }}
+                              />
+                            </button>
+                          </div>
+                        )}
+
+                        {msg.audioUrl && (
+                          <div className={msg.replyPreview || msg.imageUrl ? "mb-3" : "mb-2"}>
+                            <div className="rounded-xl border border-black/10 bg-black/5 px-3 py-2">
+                              <div className="mb-1 flex items-center justify-between gap-3">
+                                <p className="text-[12px] font-bold text-foreground">🎙 Áudio</p>
+
+                                {formatDuration(msg.audioDurationMs) && (
+                                  <p className="text-[12px] text-muted-foreground">
+                                    {formatDuration(msg.audioDurationMs)}
+                                  </p>
+                                )}
+                              </div>
+
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={resolvePhotoUrl(msg.audioUrl) || msg.audioUrl}
+                                className="w-full min-w-[220px] max-w-[520px]"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {msg.text?.trim() ? (
+                          <p className="whitespace-pre-wrap break-words text-[15px] leading-6">
+                            {msg.text}
                           </p>
-                          <p className="text-[12px] text-white/85 line-clamp-2">{msg.replyPreview.snippet}</p>
-                        </div>
-                      )}
+                        ) : null}
 
-                      {/* ✅ NOVO: render da imagem (se existir) */}
-                      {msg.imageUrl && (
-                        <div className="mb-2">
+                        <div className="mt-3">
+                          <MessageReactions
+                            reactions={msg.reactions || []}
+                            onReact={(emoji) => onReactMessage(msg.id, emoji)}
+                          />
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between gap-3">
                           <button
                             type="button"
-                            className="block"
-                            onClick={() => {
-                              const src = resolvePhotoUrl(msg.imageUrl) || msg.imageUrl;
-                              setImgSrc(src);
-                              setImgOpen(true);
-                            }}
-                            aria-label="Ampliar imagem"
-                            title="Clique para ampliar"
+                            onClick={() => startReply(msg)}
+                            className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-muted-foreground hover:text-primary"
+                            aria-label="Responder esta mensagem"
                           >
-                            <img
-                              src={resolvePhotoUrl(msg.imageUrl) || msg.imageUrl}
-                              alt="Imagem enviada"
-                              className="max-w-full rounded-xl border border-white/15 cursor-zoom-in"
-                              loading="lazy"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.display = "none";
-                              }}
-                            />
+                            <CornerUpLeft className="h-4 w-4" />
+                            Responder
                           </button>
+
+                          <p className="text-[11px] text-muted-foreground">{formatTime(msg.timestamp)}</p>
                         </div>
-                      )}
-
-                      {/* ✅ NOVO: render do áudio (se existir) */}
-                      {msg.audioUrl && (
-                        <div className="mb-2">
-                          <div className="rounded-xl bg-black/10 border border-white/15 px-3 py-2">
-                            <div className="flex items-center justify-between gap-3 mb-1">
-                              <p className="text-[12px] font-extrabold text-white/90">🎙 Áudio</p>
-
-                              {formatDuration(msg.audioDurationMs) && (
-                                <p className="text-[12px] font-bold text-white/75">
-                                  {formatDuration(msg.audioDurationMs)}
-                                </p>
-                              )}
-                            </div>
-
-                            <audio
-                              controls
-                              preload="metadata"
-                              src={resolvePhotoUrl(msg.audioUrl) || msg.audioUrl}
-                              className="w-full min-w-[220px] max-w-[520px]"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {/* texto continua normal */}
-                      {msg.text?.trim() ? (
-                        <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-                      ) : null}
-
-                      <MessageReactions
-                        reactions={msg.reactions || []}
-                        onReact={(emoji) => onReactMessage(msg.id, emoji)}
-                      />
-
-                      <div className="mt-2 flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          onClick={() => startReply(msg)}
-                          className="text-[12px] font-bold text-white/90 hover:text-white flex items-center gap-2"
-                          aria-label="Responder esta mensagem"
-                        >
-                          <CornerUpLeft className="h-4 w-4" />
-                          Responder
-                        </button>
-
-                        <p className="text-[11px] text-white/70 text-right">{formatTime(msg.timestamp)}</p>
                       </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            );
-          })
-        )}
+                );
+              })
+            )}
 
-        <div ref={bottomRef} />
+            <div ref={bottomRef} />
+          </div>
+        </div>
       </div>
 
-      {/* ✅ Reply bar acima do input (igual ao seu) */}
+      {/* REPLY BAR */}
       {replyingTo && (
         <div
           className="fixed left-0 right-0 z-50"
           style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX + previewPx, height: REPLY_BAR_PX }}
         >
           <div className="h-full px-4 pb-2 flex items-end">
-            <div className="max-w-2xl mx-auto w-full">
+            <div className="max-w-lg mx-auto w-full">
               <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg">
                 <div className="px-4 py-3 flex items-center gap-3">
                   <div className="shrink-0 rounded-xl bg-muted p-2">
@@ -1042,8 +1051,12 @@ const Conversation = () => {
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-extrabold truncate">Respondendo a {replyingTo.senderName}</p>
-                    <p className="text-xs text-muted-foreground truncate">{replyingTo.text}</p>
+                    <p className="text-sm font-extrabold truncate">
+                      Respondendo a {replyingTo.senderName}
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {replyingTo.text || "Mensagem com mídia"}
+                    </p>
                   </div>
 
                   <Button
@@ -1063,15 +1076,15 @@ const Conversation = () => {
         </div>
       )}
 
-      {/* ✅ NOVO: preview de imagem acima do composer */}
+      {/* PREVIEW IMAGEM */}
       {pendingImage && (
         <div
           className="fixed left-0 right-0 z-50"
-          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: 86 }}
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: 96 }}
         >
           <div className="h-full px-4 pb-2 flex items-end">
-            <div className="max-w-2xl mx-auto w-full">
-              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+            <div className="max-w-lg mx-auto w-full">
+              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-2 flex items-center gap-3">
                 <div className="h-14 w-14 rounded-xl overflow-hidden border bg-muted shrink-0">
                   {pendingImageUrl ? (
                     <img src={pendingImageUrl} alt="Preview" className="h-full w-full object-cover" />
@@ -1101,38 +1114,38 @@ const Conversation = () => {
         </div>
       )}
 
-      {/* ✅ NOVO: preview de áudio antes de enviar */}
+      {/* PREVIEW ÁUDIO */}
       {pendingAudio && (
         <div
           className="fixed left-0 right-0 z-50"
-          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: 140 }}
+          style={{ bottom: BOTTOM_NAV_PX + COMPOSER_PX, height: 148 }}
         >
           <div className="h-full px-4 pb-2 flex items-end">
-            <div className="max-w-2xl mx-auto w-full">
-              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-                <div className="w-full sm:w-auto sm:min-w-[140px]">
+            <div className="max-w-lg mx-auto w-full">
+              <div className="rounded-2xl border bg-card/95 backdrop-blur shadow-lg px-3 py-3 flex flex-col gap-3">
+                <div className="w-full">
                   <p className="text-xs font-extrabold mb-1">🎙️ Áudio pronto</p>
                   <p className="text-[11px] text-muted-foreground">
                     {formatDuration(pendingAudioMs) || "—"}
                   </p>
                 </div>
 
-                <div className="w-full sm:flex-1 sm:min-w-0">
+                <div className="w-full">
                   {pendingAudioUrl ? (
                     <audio
                       controls
                       preload="metadata"
                       src={pendingAudioUrl}
-                      className="w-full sm:min-w-[220px] sm:max-w-[520px]"
+                      className="w-full"
                     />
                   ) : null}
                 </div>
 
-                <div className="w-full flex gap-2 sm:w-auto sm:ml-auto">
+                <div className="w-full flex gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    className="h-10 flex-1 sm:flex-none"
+                    className="h-10 flex-1"
                     onClick={() => setPendingAudio(null)}
                     disabled={isSendingAudio}
                     title="Cancelar"
@@ -1142,7 +1155,7 @@ const Conversation = () => {
 
                   <Button
                     type="button"
-                    className="h-10 flex-1 sm:flex-none"
+                    className="h-10 flex-1"
                     onClick={sendPendingAudio}
                     disabled={isSendingAudio}
                     title="Enviar áudio"
@@ -1156,9 +1169,9 @@ const Conversation = () => {
         </div>
       )}
 
-      {/* ✅ Suggestions (mantém igual, só sobe se tiver preview) */}
+      {/* SUGESTÕES */}
       <div
-        className="fixed left-0 right-0 z-40 bg-background"
+        className="fixed left-0 right-0 z-40 bg-transparent"
         style={{
           bottom:
             BOTTOM_NAV_PX +
@@ -1168,157 +1181,223 @@ const Conversation = () => {
         }}
       >
         {!pendingAudio && !pendingImage && (
-          <ChatSuggestions
-            type="private"
-            hasSentFirstMessage={hasSentFirstMessage}
-            onSelect={(value) => setText(value)}
-          />
+          <div className="max-w-lg mx-auto">
+            <ChatSuggestions
+              type="private"
+              hasSentFirstMessage={hasSentFirstMessage}
+              onSelect={(value) => setText(value)}
+            />
+          </div>
         )}
       </div>
 
-      {/* ✅ INPUT FIXO (anexo + input + enviar + áudio) */}
+      {/* INPUT */}
       <div
-        className="fixed left-0 right-0 z-50 border-t border-border bg-card"
-        style={{ bottom: BOTTOM_NAV_PX, height: COMPOSER_PX }}
+        className="fixed left-0 right-0 z-50 bg-transparent"
+        style={{ bottom: BOTTOM_NAV_PX, minHeight: COMPOSER_PX }}
       >
-        <div className="h-full px-4 py-2 flex items-center">
-          <div className="flex gap-1 max-w-2xl mx-auto w-full items-center">
-            {/* ✅ input file escondido */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0] || null;
-                if (!f) return;
+        <div className="w-full border-t border-border bg-white px-4 py-3">
+          <div className="max-w-lg mx-auto">
+            <div className="flex items-center gap-1">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  if (!f) return;
 
-                const maxMb = 8;
-                if (f.size > maxMb * 1024 * 1024) {
-                  toast({ title: `Imagem muito grande (máx ${maxMb}MB)`, variant: "destructive" });
+                  const isImage = f.type.startsWith("image/");
+                  const maxMb = 8;
+
+                  if (f.size > maxMb * 1024 * 1024) {
+                    toast({ title: `Arquivo muito grande (máx ${maxMb}MB)`, variant: "destructive" });
+                    e.currentTarget.value = "";
+                    return;
+                  }
+
+                  if (isImage) {
+                    setPendingImage(f);
+                    setEmojiOpen(false);
+                    e.currentTarget.value = "";
+                    return;
+                  }
+
+                  toast({
+                    title: "Envio de documento depende do endpoint atual do backend.",
+                    variant: "destructive",
+                  });
                   e.currentTarget.value = "";
-                  return;
-                }
-
-                setPendingImage(f);
-                setEmojiOpen(false);
-                e.currentTarget.value = "";
-              }}
-            />
-
-            {/* 📎 Anexo */}
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-[48px] min-w-[48px] px-0"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio}
-              title="Enviar imagem (somente no privado)"
-              aria-label="Enviar imagem"
-            >
-              <Paperclip className="h-5 w-5" />
-            </Button>
-
-            {/* 📝 Texto */}
-            <div className="relative flex-1">
-              <EmojiPicker
-                disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio || !!pendingImage}
-                open={emojiOpen}
-                onOpenChange={setEmojiOpen}
-                onPick={(emoji) => insertEmojiAtCursor(emoji)}
-              />
-
-              <Input
-                ref={inputRef}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !isRecording) sendMessage();
                 }}
-                placeholder={isRecording ? "Gravando... (aperte ■ para parar e enviar)" : "Digite sua mensagem..."}
-                className="min-h-[48px] text-base w-full pl-12"
-                disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio || !!pendingImage}
               />
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio}
+                title="Anexar"
+                aria-label="Anexar"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+              >
+                <Paperclip className="h-5 w-5" />
+              </button>
+
+              <div className="relative flex-1">
+                <EmojiPicker
+                  disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio || !!pendingImage}
+                  open={emojiOpen}
+                  onOpenChange={setEmojiOpen}
+                  onPick={(emoji) => insertEmojiAtCursor(emoji)}
+                />
+
+                <Input
+                  ref={inputRef}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !isRecording) sendMessage();
+                  }}
+                  placeholder={
+                    isRecording
+                      ? `Gravando... ${formatDuration(recordingMs) || ""}`.trim()
+                      : "Digite sua mensagem..."
+                  }
+                  className="h-12 w-full rounded-full border-0 bg-[#f1f1f1] pl-12 pr-4 text-sm shadow-none"
+                  disabled={isSendingImage || isSendingAudio || isRecording || !!pendingAudio}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => (isRecording ? stopRecording() : startRecording())}
+                disabled={isSendingImage || isSendingAudio || !!pendingAudio}
+                title={isRecording ? "Parar gravação" : "Gravar áudio"}
+                aria-label={isRecording ? "Parar gravação" : "Gravar áudio"}
+                className={[
+                  "flex h-10 w-10 items-center justify-center rounded-full transition-colors",
+                  isRecording
+                    ? "bg-red-500 text-white"
+                    : "bg-transparent text-muted-foreground hover:bg-muted",
+                ].join(" ")}
+              >
+                {isRecording ? <Square className="h-4.5 w-4.5" /> : <Mic className="h-5 w-5" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={sendMessage}
+                disabled={
+                  isSendingImage ||
+                  isSendingAudio ||
+                  isRecording ||
+                  !!pendingAudio ||
+                  (!text.trim() && !pendingImage)
+                }
+                title="Enviar"
+                aria-label="Enviar"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#39a55a] text-white disabled:opacity-50"
+              >
+                <Send className="h-4.5 w-4.5" />
+              </button>
             </div>
-
-            {/* ➤ Enviar (fica à esquerda do áudio) */}
-            <Button
-              onClick={sendMessage}
-              className="min-h-[48px] min-w-[48px] px-4"
-              disabled={
-                isSendingImage ||
-                isSendingAudio ||
-                isRecording ||
-                !!pendingAudio ||
-                (!text.trim() && !pendingImage)
-              }
-              title="Enviar"
-              aria-label="Enviar"
-            >
-              <Send className="h-5 w-5" />
-            </Button>
-
-            {/* 🎙️ Áudio (lado direito) */}
-            <Button
-              type="button"
-              variant={isRecording ? "destructive" : "outline"}
-              className="min-h-[48px] min-w-[48px] px-0"
-              onClick={() => (isRecording ? stopRecording() : startRecording())}
-              disabled={isSendingImage || isSendingAudio || !!pendingAudio}
-              title={isRecording ? "Parar e enviar áudio" : "Gravar áudio"}
-              aria-label={isRecording ? "Parar gravação" : "Gravar áudio"}
-            >
-              {isRecording ? <Square className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-            </Button>
           </div>
         </div>
       </div>
 
       {/* MODAL DENÚNCIA */}
       {reportOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center px-4 pb-4">
-          <div className="w-full max-w-md bg-card rounded-2xl border border-border p-4">
-            <p className="font-extrabold text-lg mb-2">Denunciar</p>
-            <p className="text-sm text-muted-foreground mb-4">
-              Selecione o motivo e, se quiser, descreva rapidamente.
-            </p>
+        <div className="fixed inset-0 z-[120] bg-black/45 flex items-end justify-center px-4 py-4">
+          <div className="w-full max-w-md bg-card rounded-[28px] border border-border overflow-hidden shadow-2xl">
+            <div className="px-5 py-5 flex items-center justify-between border-b border-border">
+              <p className="text-[18px] font-extrabold text-foreground">Denunciar perfil</p>
 
-            <div className="flex flex-col gap-2">
-              {reasons.map((r) => (
-                <button
-                  key={r}
-                  onClick={() => setReason(r)}
-                  className={[
-                    "text-left px-4 py-3 rounded-xl border font-semibold",
-                    reason === r ? "border-primary bg-primary/10" : "border-border hover:bg-muted",
-                  ].join(" ")}
-                >
-                  {r}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-muted"
+                aria-label="Fechar"
+                title="Fechar"
+              >
+                <X className="h-6 w-6 text-foreground" />
+              </button>
             </div>
 
-            <textarea
-              value={details}
-              onChange={(e) => setDetails(e.target.value)}
-              className="w-full mt-3 min-h-[110px] rounded-xl border border-border bg-background px-4 py-3 text-base"
-              placeholder="Detalhes (opcional)"
-            />
+            <div className="px-5 py-5 max-h-[78vh] overflow-y-auto">
+              <div className="flex items-center gap-4 mb-6">
+                <img
+                  src={otherUser?.photo || FALLBACK_AVATAR}
+                  alt={otherUser?.name || "Usuário"}
+                  className="w-20 h-20 rounded-full object-cover bg-muted"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                  }}
+                />
 
-            <div className="flex gap-3 mt-4">
-              <Button variant="outline" className="btn-large flex-1" onClick={() => setReportOpen(false)}>
-                Cancelar
-              </Button>
-              <Button className="btn-large flex-1" onClick={handleReport}>
-                Enviar
-              </Button>
+                <div className="min-w-0">
+                  <p className="text-[18px] font-extrabold truncate">{otherUser?.name || "Usuário"}</p>
+                  <p className="text-[14px] text-muted-foreground truncate">
+                    {otherUser?.age ? `${otherUser.age} anos` : "—"} · {otherUser?.city || "—"}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-[16px] font-extrabold mb-3">Motivo da denúncia</p>
+
+              <div className="space-y-3">
+                {reasons.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setReason(r)}
+                    className={[
+                      "w-full text-left rounded-2xl border px-5 py-4 text-[15px] font-medium transition",
+                      reason === r
+                        ? "border-[#5c8b6f] bg-[#edf3ef] text-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted/40",
+                    ].join(" ")}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-5">
+                <p className="text-[16px] font-extrabold mb-3">Detalhes (opcional)</p>
+
+                <textarea
+                  value={details}
+                  onChange={(e) => setDetails(e.target.value)}
+                  className="w-full min-h-[110px] rounded-2xl border border-border bg-background px-4 py-4 text-[15px] outline-none resize-none"
+                  placeholder="Descreva rapidamente o que aconteceu (se quiser)."
+                />
+              </div>
+
+              <div className="mt-6 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(false)}
+                  className="h-12 flex-1 rounded-full border border-border bg-background text-foreground font-medium"
+                >
+                  Voltar
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleReport}
+                  className="h-12 flex-1 rounded-full bg-[#eda51c] text-white font-semibold"
+                >
+                  Enviar denúncia
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL IMAGEM (fora do reportOpen) */}
+      {/* MODAL IMAGEM */}
       {imgOpen && (
         <div
           className="fixed inset-0 z-[999] bg-black/80 flex items-center justify-center p-4"
