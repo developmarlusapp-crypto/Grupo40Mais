@@ -981,19 +981,19 @@ const GeneralChat = () => {
                         </button>
 
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
                               <button
                                 type="button"
                                 onClick={() => openProfileFromMessage(msg)}
-                                className="text-left"
+                                className="block w-full text-left"
                               >
-                                <p className="text-[14px] font-bold leading-none text-foreground truncate">
+                                <p className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[14px] font-bold leading-none text-foreground">
                                   {msg.userName}
                                 </p>
                               </button>
 
-                              <p className="mt-1 text-[11px] leading-none text-muted-foreground truncate">
+                              <p className="mt-1 block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[11px] leading-none text-muted-foreground">
                                 {msg.userCity || "—"}
                                 {isMe ? " · Você" : ""}
                                 {!isMe && isOnline(msg.userId) ? " · Online" : ""}
