@@ -29,6 +29,7 @@ import {
   reactPublicMessage,
   uploadPublicAudio,
   createInvite,
+  listInvites,
   type PublicMessage,
 } from "@/services/chat";
 import { blockUser, unblockUser, listBlocks, createReport } from "@/services/moderation";
@@ -167,6 +168,7 @@ const GeneralChat = () => {
 
   const [selectedUser, setSelectedUser] = useState<SelectedProfileUser | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
+  const [sentPendingIds, setSentPendingIds] = useState<Set<number>>(new Set());
 
   const [communityMembers, setCommunityMembers] = useState<MemberCard[]>([]);
   const [communityLoading, setCommunityLoading] = useState(true);
@@ -246,8 +248,9 @@ const GeneralChat = () => {
   const previewMembers = useMemo(() => {
     const hidden = new Set<number>();
     if (myId) hidden.add(Number(myId));
+    for (const id of sentPendingIds) hidden.add(id);
     return communityMembers.filter((m) => !hidden.has(m.id)).slice(0, 8);
-  }, [communityMembers, myId]);
+  }, [communityMembers, myId, sentPendingIds]);
 
   const extraBottomSpace =
     BOTTOM_NAV_PX +
@@ -266,12 +269,21 @@ const GeneralChat = () => {
     }
   };
 
+  const loadSentPending = async () => {
+    try {
+      const inv = await listInvites();
+      setSentPendingIds(new Set((inv.sent_pending || []).map((x) => x.to_user_id)));
+    } catch {
+      // silencioso
+    }
+  };
+
   const loadCommunityMembers = async () => {
     try {
       setCommunityLoading(true);
       const res = await browseMembers({
         genero: preferredGender,
-        limit: 8,
+        limit: 24,
         offset: 0,
       });
       setCommunityMembers(res.items || []);
@@ -280,6 +292,10 @@ const GeneralChat = () => {
     } finally {
       setCommunityLoading(false);
     }
+  };
+
+  const reloadSideData = async () => {
+    await Promise.all([loadBlocks(), loadSentPending(), loadCommunityMembers()]);
   };
 
   const enrichMine = (ui: ChatMessageUI[]) => {
@@ -421,7 +437,7 @@ const GeneralChat = () => {
 
     (async () => {
       try {
-        await Promise.all([loadBlocks(), loadCommunityMembers()]);
+        await reloadSideData();
 
         const res = await listPublicMessages(undefined, MAX_MESSAGES);
         const uiAll = enrichMine(res.items.map(toUi));
@@ -485,7 +501,7 @@ const GeneralChat = () => {
       if (!alive) return;
       if (document.visibilityState !== "visible") return;
 
-      await Promise.all([loadBlocks(), loadCommunityMembers()]);
+      await reloadSideData();
     }
 
     tick();
@@ -725,13 +741,40 @@ const GeneralChat = () => {
     }
   };
 
-  const onInviteChat = async (userId: string) => {
+  const onInviteChat = async (userId: string, inviteMessage: string) => {
+    const userIdNum = Number(userId);
+
+    setSentPendingIds((prev) => {
+      const next = new Set(prev);
+      next.add(userIdNum);
+      return next;
+    });
+
     try {
-      await createInvite(Number(userId));
+      await createInvite(userIdNum, inviteMessage);
       toast({ title: "Convite enviado ✅" });
+      setSelectedUser(null);
+      await reloadSideData();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        toast({
+          title: "Convite já estava pendente",
+          description: "Esse usuário já tinha um convite pendente e foi removido da lista.",
+        });
+        setSelectedUser(null);
+        await reloadSideData();
+        return;
+      }
+
+      setSentPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(userIdNum);
+        return next;
+      });
+
       const msg = e instanceof ApiError ? e.detail : "Erro ao enviar convite";
       toast({ title: msg, variant: "destructive" });
+      throw e;
     }
   };
 
@@ -799,7 +842,6 @@ const GeneralChat = () => {
 
   return (
     <div className="h-full w-full bg-background">
-      {/* HEADER */}
       <div
         className="fixed top-0 left-0 right-0 z-50 bg-transparent"
         style={{ boxShadow: "0 1px 0 rgba(0,0,0,0.04)" }}
@@ -831,7 +873,6 @@ const GeneralChat = () => {
         </div>
       </div>
 
-      {/* LISTA / MIOLO */}
       <div
         ref={listRef}
         className="overflow-y-auto"
@@ -844,7 +885,6 @@ const GeneralChat = () => {
         }}
       >
         <div className="max-w-lg mx-auto px-4 pt-3 pb-4">
-          {/* AVISO */}
           <div className="rounded-2xl border border-[#d5ddd6] bg-[#d9e5dd] px-3 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             <div className="flex items-start gap-2">
               <div className="mt-0.5 flex h-5 w-5 items-center justify-center rounded-md bg-[#7da1d8] text-white shrink-0">
@@ -856,7 +896,6 @@ const GeneralChat = () => {
             </div>
           </div>
 
-          {/* COMUNIDADE */}
           <section className="pt-5">
             <div className="mb-3 flex items-center gap-2">
               <Users2 className="h-4 w-4 text-[#5b2b86]" />
@@ -934,7 +973,6 @@ const GeneralChat = () => {
             )}
           </section>
 
-          {/* MENSAGENS */}
           <section className="pt-4 flex flex-col gap-4">
             {messages.map((msg) => {
               const isMe = msg.userId === myId;
@@ -961,7 +999,6 @@ const GeneralChat = () => {
                           : "bg-white border border-[#e8e8e8] text-foreground rounded-bl-[8px]",
                       ].join(" ")}
                     >
-                      {/* topo */}
                       <div className="flex items-center gap-2 mb-2">
                         <button
                           type="button"
@@ -996,7 +1033,7 @@ const GeneralChat = () => {
                               <p className="mt-1 block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[11px] leading-none text-muted-foreground">
                                 {msg.userCity || "—"}
                                 {isMe ? " · Você" : ""}
-                                {!isMe && isOnline(msg.userId) ? " · Online" : ""}
+                                {!isMe && isOnline(Number(msg.userId)) ? " · Online" : ""}
                                 {userBlocked ? " · Bloqueado" : ""}
                               </p>
                             </div>
@@ -1008,7 +1045,6 @@ const GeneralChat = () => {
                         </div>
                       </div>
 
-                      {/* corpo */}
                       <div className="pt-1">
                         {msg.replyPreview && (
                           <div
@@ -1068,7 +1104,7 @@ const GeneralChat = () => {
                             <button
                               type="button"
                               className="inline-flex items-center gap-1.5 hover:text-primary"
-                              onClick={() => onInviteChat(msg.userId)}
+                              onClick={() => openProfileFromMessage(msg)}
                             >
                               <MessageSquare className="h-3.5 w-3.5" />
                               Conversar
@@ -1150,7 +1186,6 @@ const GeneralChat = () => {
         )}
       </div>
 
-      {/* REPLY BAR */}
       {replyingTo && (
         <div
           className="fixed left-0 right-0 z-50"
@@ -1191,7 +1226,6 @@ const GeneralChat = () => {
         </div>
       )}
 
-      {/* PREVIEW ÁUDIO */}
       {pendingAudio && (
         <div
           className="fixed left-0 right-0 z-50"
@@ -1247,7 +1281,6 @@ const GeneralChat = () => {
         </div>
       )}
 
-      {/* SUGESTÕES */}
       <div
         className="fixed left-0 right-0 z-40 bg-background"
         style={{
@@ -1270,7 +1303,6 @@ const GeneralChat = () => {
         )}
       </div>
 
-      {/* INPUT */}
       <div
         className="fixed left-0 right-0 z-50 border-t border-border bg-card"
         style={{ bottom: BOTTOM_NAV_PX, minHeight: COMPOSER_PX }}
@@ -1351,7 +1383,6 @@ const GeneralChat = () => {
         onReport={onReport}
       />
 
-      {/* MODAL DENÚNCIA */}
       {reportOpen && reportUser && (
         <div className="fixed inset-0 z-[120] bg-black/45 flex items-end justify-center px-4 py-4">
           <div className="w-full max-w-md bg-card rounded-[28px] border border-border overflow-hidden shadow-2xl">

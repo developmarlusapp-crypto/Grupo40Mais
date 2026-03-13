@@ -6,6 +6,7 @@ from app.schemas.chat_reactions import ReactionSummary
 # ---------- Invites ----------
 class PrivateInviteCreateRequest(BaseModel):
     to_user_id: int = Field(..., ge=1)
+    invite_message: str = Field(default="", max_length=240)
 
 
 class PrivateInviteResponse(BaseModel):
@@ -14,10 +15,11 @@ class PrivateInviteResponse(BaseModel):
     to_user_id: int
     status: str
     conversation_id: int | None = None
+    invite_message: str = ""
     created_at: str
     responded_at: str | None = None
 
-    # ✅ NOVO: dados do REMETENTE do convite (quem enviou)
+    # ✅ dados do remetente do convite
     from_user_nome: str | None = None
     from_user_foto_url: str | None = None
     from_user_idade: int | None = None
@@ -39,7 +41,6 @@ class PrivateConversationListItem(BaseModel):
     other_user_id: int
     other_user_nome: str
 
-    # ✅ opcionais
     other_user_foto_url: str | None = None
     other_user_idade: int | None = None
     other_user_cidade: str | None = None
@@ -73,7 +74,6 @@ class PrivateMessageResponse(BaseModel):
 
     content: str
 
-    # mídia
     image_url: str | None = None
     message_type: str = "TEXT"
     audio_url: str | None = None
@@ -85,9 +85,7 @@ class PrivateMessageResponse(BaseModel):
     reply_preview: ReplyPreview | None = None
     reactions: list[ReactionSummary] = []
 
+
 class PrivateMessagesListResponse(BaseModel):
     conversation_id: int
     items: list[PrivateMessageResponse]
-    
-    
-    

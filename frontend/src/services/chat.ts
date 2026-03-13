@@ -1,7 +1,7 @@
 // PATH: src/services/chat.ts
 
 import { apiFetch } from "@/lib/api";
-import { apiFetchForm } from "@/lib/api"; // ✅ multipart
+import { apiFetchForm } from "@/lib/api";
 
 export type ReplyPreview = {
     id: number;
@@ -60,7 +60,6 @@ export async function sendPublicMessage(content: string, replyToMessageId?: numb
     });
 }
 
-// ✅ NOVO: upload de áudio no público (multipart)
 export async function uploadPublicAudio(file: File, durationMs?: number | null) {
     const form = new FormData();
     form.append("file", file);
@@ -75,14 +74,13 @@ export async function uploadPublicAudio(file: File, durationMs?: number | null) 
     });
 }
 
-// -------- Private --------
-
 export type PrivateInvite = {
     id: number;
     from_user_id: number;
     to_user_id: number;
     status: "PENDING" | "ACCEPTED" | "IGNORED";
     conversation_id: number | null;
+    invite_message: string;
     created_at: string;
     responded_at: string | null;
 
@@ -92,10 +90,13 @@ export type PrivateInvite = {
     from_user_cidade?: string | null;
 };
 
-export async function createInvite(toUserId: number) {
+export async function createInvite(toUserId: number, inviteMessage: string) {
     return apiFetch<PrivateInvite>("/chat/private/invite", {
         method: "POST",
-        body: JSON.stringify({ to_user_id: toUserId }),
+        body: JSON.stringify({
+            to_user_id: toUserId,
+            invite_message: inviteMessage ?? "",
+        }),
         auth: true,
     });
 }
@@ -132,14 +133,6 @@ export async function listPrivateConversations() {
     );
 }
 
-/**
- * ✅ flexível:
- * Alguns backends retornam "image_url", outros "media_url".
- * Vamos aceitar ambos sem quebrar.
- *
- * ✅ agora também suporta áudio:
- * message_type, audio_url, audio_duration_ms
- */
 export type PrivateMessage = {
     id: number;
     conversation_id: number;
@@ -157,14 +150,11 @@ export type PrivateMessage = {
     reply_preview?: ReplyPreview | null;
     reactions?: ReactionSummary[];
 
-    // ✅ imagens (um desses pode existir)
     image_url?: string | null;
     media_url?: string | null;
 
-    // ✅ NOVO: mídia / tipo
     message_type?: "TEXT" | "IMAGE" | "AUDIO" | string;
 
-    // ✅ NOVO: áudio
     audio_url?: string | null;
     audio_duration_ms?: number | null;
 };
@@ -196,9 +186,6 @@ export async function sendPrivateMessage(
     });
 }
 
-/**
- * ✅ upload de imagem no privado (multipart)
- */
 export async function uploadPrivateImage(conversationId: number, file: File) {
     const form = new FormData();
     form.append("file", file);
@@ -209,9 +196,6 @@ export async function uploadPrivateImage(conversationId: number, file: File) {
     });
 }
 
-/**
- * ✅ upload de áudio no privado (multipart)
- */
 export async function uploadPrivateAudio(
     conversationId: number,
     file: File,
@@ -229,8 +213,6 @@ export async function uploadPrivateAudio(
         auth: true,
     });
 }
-
-// -------- Suggestions --------
 
 export type ChatSuggestion = {
     id: number;
@@ -251,8 +233,6 @@ export async function listPrivateSuggestions() {
     });
 }
 
-// -------- Reactions --------
-
 export async function reactPublicMessage(messageId: number, emoji: string) {
     return apiFetch(`/chat/public/messages/${messageId}/react`, {
         method: "POST",
@@ -269,10 +249,6 @@ export async function reactPrivateMessage(conversationId: number, messageId: num
     });
 }
 
-/**
- * ✅ enviar mensagem com imagem (texto + imagem em 1 mensagem)
- * POST /chat/private/{conversationId}/messages-multipart
- */
 export async function sendPrivateMessageMultipart(
     conversationId: number,
     content: string,

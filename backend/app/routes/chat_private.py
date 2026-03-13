@@ -47,7 +47,6 @@ def _snippet(txt: str, max_len: int = 80) -> str:
 
 
 def _is_allowed_image(filename: str, content_type: str | None) -> bool:
-    # MVP: aceita só jpg/png/webp
     ct = (content_type or "").lower().strip()
     if ct in {"image/jpeg", "image/jpg", "image/png", "image/webp"}:
         return True
@@ -70,6 +69,7 @@ def _is_allowed_audio(filename: str, content_type: str | None) -> bool:
 
     ext = os.path.splitext(filename or "")[1].lower()
     return ext in {".webm", ".ogg", ".mp3", ".m4a", ".wav"}
+
 
 @router.post("/invite", response_model=PrivateInviteResponse)
 def create_invite(
@@ -102,11 +102,16 @@ def create_invite(
     if existing_pending:
         raise HTTPException(status_code=409, detail="Já existe um convite pendente para este usuário")
 
+    invite_message = (payload.invite_message or "").strip()
+    if len(invite_message) > 240:
+        raise HTTPException(status_code=400, detail="Mensagem do convite muito longa")
+
     inv = PrivateChatInvite(
         from_user_id=user.id,
         to_user_id=payload.to_user_id,
         status="PENDING",
         conversation_id=None,
+        invite_message=invite_message,
     )
     db.add(inv)
     db.commit()
@@ -118,6 +123,7 @@ def create_invite(
         to_user_id=inv.to_user_id,
         status=inv.status,
         conversation_id=inv.conversation_id,
+        invite_message=inv.invite_message or "",
         created_at=str(inv.created_at),
         responded_at=str(inv.responded_at) if inv.responded_at else None,
         from_user_nome=user.nome,
@@ -161,6 +167,7 @@ def list_invites(
             to_user_id=inv.to_user_id,
             status=inv.status,
             conversation_id=inv.conversation_id,
+            invite_message=inv.invite_message or "",
             created_at=str(inv.created_at),
             responded_at=str(inv.responded_at) if inv.responded_at else None,
             from_user_nome=u.nome,
@@ -178,6 +185,7 @@ def list_invites(
             to_user_id=inv.to_user_id,
             status=inv.status,
             conversation_id=inv.conversation_id,
+            invite_message=inv.invite_message or "",
             created_at=str(inv.created_at),
             responded_at=str(inv.responded_at) if inv.responded_at else None,
         )
@@ -225,6 +233,7 @@ def respond_invite(
             to_user_id=inv.to_user_id,
             status=inv.status,
             conversation_id=inv.conversation_id,
+            invite_message=inv.invite_message or "",
             created_at=str(inv.created_at),
             responded_at=str(inv.responded_at) if inv.responded_at else None,
         )
@@ -245,6 +254,7 @@ def respond_invite(
         to_user_id=inv.to_user_id,
         status=inv.status,
         conversation_id=inv.conversation_id,
+        invite_message=inv.invite_message or "",
         created_at=str(inv.created_at),
         responded_at=str(inv.responded_at) if inv.responded_at else None,
     )
@@ -309,7 +319,6 @@ def send_private_message(
     if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
         raise HTTPException(status_code=403, detail="Você não participa desta conversa")
 
-    # ✅ garante que é conversa PRIVATE (após aceite)
     convo = db.query(Conversation).filter(Conversation.id == conversation_id).first()
     if not convo or convo.type != "PRIVATE":
         raise HTTPException(status_code=403, detail="Upload e mensagens privadas só são permitidos em conversas privadas")
@@ -392,16 +401,13 @@ def upload_private_audio(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
-    # 1) participante
     if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
         raise HTTPException(status_code=403, detail="Você não participa desta conversa")
 
-    # 2) conversa PRIVATE
     convo = db.query(Conversation).filter(Conversation.id == conversation_id).first()
     if not convo or convo.type != "PRIVATE":
         raise HTTPException(status_code=403, detail="Upload de áudio permitido somente em chat privado")
 
-    # 3) bloqueio
     other_ids = (
         db.query(ConversationParticipant.user_id)
         .filter(
@@ -414,14 +420,12 @@ def upload_private_audio(
     if other_user_id and is_blocked_between(db, user.id, other_user_id):
         raise HTTPException(status_code=403, detail="Você não pode enviar mensagens para este usuário")
 
-    # 4) validar arquivo
     if not file or not file.filename:
         raise HTTPException(status_code=400, detail="Arquivo inválido")
 
     if not _is_allowed_audio(file.filename, file.content_type):
         raise HTTPException(status_code=400, detail="Formato inválido. Envie WEBM/OGG/MP3/M4A/WAV")
 
-    # 5) salvar em /media/private/<conversation_id>/audio/
     media_root = Path(settings.MEDIA_ROOT)
     target_dir = media_root / "private" / str(conversation_id) / "audio"
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -434,14 +438,13 @@ def upload_private_audio(
     if not data:
         raise HTTPException(status_code=400, detail="Arquivo vazio")
 
-    max_bytes = 2 * 1024 * 1024  # 2MB
+    max_bytes = 2 * 1024 * 1024
     if len(data) > max_bytes:
         raise HTTPException(status_code=400, detail="Áudio muito grande. Máximo 2MB")
 
     abs_path.write_bytes(data)
     audio_url = f"/media/private/{conversation_id}/audio/{safe_name}"
 
-    # 6) cria mensagem
     msg = Message(
         conversation_id=conversation_id,
         sender_user_id=user.id,
@@ -472,8 +475,9 @@ def upload_private_audio(
         reply_to_message_id=msg.reply_to_message_id,
         reply_preview=None,
         reactions=[],
-)
-    
+    )
+
+
 @router.post("/{conversation_id}/messages/{message_id}/react")
 def react_private_message(
     conversation_id: int,
@@ -485,7 +489,6 @@ def react_private_message(
     if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
         raise HTTPException(status_code=403, detail="Você não participa desta conversa")
 
-    # ✅ garante que a msg existe e pertence a esta conversa
     msg = db.query(Message).filter(Message.id == message_id).first()
     if not msg or msg.conversation_id != conversation_id:
         raise HTTPException(status_code=404, detail="Mensagem não encontrada nesta conversa")
@@ -544,7 +547,6 @@ def list_private_messages(
         )
         rows = list(reversed(rows_desc))
 
-    # ✅ reactions_map SEMPRE antes do loop (nos dois cenários)
     message_ids = [m.id for (m, *_rest) in rows]
     reactions_map = get_reactions_summary(db, message_ids, user.id)
 
@@ -559,25 +561,25 @@ def list_private_messages(
             )
 
         items.append(
-        PrivateMessageResponse(
-            id=m.id,
-            conversation_id=m.conversation_id,
-            sender_user_id=m.sender_user_id,
-            sender_nome=sender_nome,
-            sender_foto_url=foto_url,
-            sender_idade=idade,
-            sender_cidade=cidade,
-            content=m.content,
-            image_url=getattr(m, "image_url", None),
-            message_type=getattr(m, "message_type", "TEXT"),
-            audio_url=getattr(m, "audio_url", None),
-            audio_duration_ms=getattr(m, "audio_duration_ms", None),
-            created_at=str(m.created_at),
-            reply_to_message_id=m.reply_to_message_id,
-            reply_preview=rp,
-            reactions=reactions_map.get(m.id, []),
+            PrivateMessageResponse(
+                id=m.id,
+                conversation_id=m.conversation_id,
+                sender_user_id=m.sender_user_id,
+                sender_nome=sender_nome,
+                sender_foto_url=foto_url,
+                sender_idade=idade,
+                sender_cidade=cidade,
+                content=m.content,
+                image_url=getattr(m, "image_url", None),
+                message_type=getattr(m, "message_type", "TEXT"),
+                audio_url=getattr(m, "audio_url", None),
+                audio_duration_ms=getattr(m, "audio_duration_ms", None),
+                created_at=str(m.created_at),
+                reply_to_message_id=m.reply_to_message_id,
+                reply_preview=rp,
+                reactions=reactions_map.get(m.id, []),
+            )
         )
-    )
 
     return PrivateMessagesListResponse(conversation_id=conversation_id, items=items)
 
@@ -592,7 +594,8 @@ def list_private_suggestions(
     return ChatSuggestionsResponse(
         items=[ChatSuggestionItem(id=s.id, text=s.text) for s in suggestions]
     )
-    
+
+
 @router.post("/{conversation_id}/messages-multipart", response_model=PrivateMessageResponse)
 def send_private_message_multipart(
     conversation_id: int,
@@ -602,16 +605,13 @@ def send_private_message_multipart(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
-    # 1) precisa ser participante
     if not user_is_participant(db, conversation_id=conversation_id, user_id=user.id):
         raise HTTPException(status_code=403, detail="Você não participa desta conversa")
 
-    # 2) conversa precisa ser PRIVATE
     convo = db.query(Conversation).filter(Conversation.id == conversation_id).first()
     if not convo or convo.type != "PRIVATE":
         raise HTTPException(status_code=403, detail="Mensagens privadas só são permitidas em conversas privadas")
 
-    # 3) bloqueio entre participantes
     other_ids = (
         db.query(ConversationParticipant.user_id)
         .filter(
@@ -624,13 +624,11 @@ def send_private_message_multipart(
     if other_user_id and is_blocked_between(db, user.id, other_user_id):
         raise HTTPException(status_code=403, detail="Você não pode enviar mensagens para este usuário")
 
-    # 4) valida conteúdo
     txt = (content or "").strip()
 
     if not txt and not file:
         raise HTTPException(status_code=400, detail="Mensagem vazia")
 
-    # 5) reply preview
     reply_preview = None
     if reply_to_message_id:
         reply_row = (
@@ -652,7 +650,6 @@ def send_private_message_multipart(
             content_snippet=_snippet(rm.content),
         )
 
-    # 6) se veio imagem, salva e gera image_url
     image_url = None
     if file:
         if not file.filename:
@@ -680,8 +677,6 @@ def send_private_message_multipart(
         abs_path.write_bytes(data)
         image_url = f"/media/private/{conversation_id}/{safe_name}"
 
-    # 7) cria UMA mensagem só (texto + imagem)
-    # Se não tiver texto, mantém um placeholder leve
     final_content = txt if txt else "📷 Imagem"
 
     msg = Message(

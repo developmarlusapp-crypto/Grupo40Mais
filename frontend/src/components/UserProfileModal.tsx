@@ -1,4 +1,5 @@
 // PATH: src/components/UserProfileModal.tsx
+
 import { useMemo, useState, useEffect } from "react";
 import { X, ShieldOff, ShieldCheck, Flag, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ type Props = {
   user: UserMini | null;
 
   isBlocked?: boolean;
-  onInviteChat: (userId: string) => Promise<void>;
+  onInviteChat: (userId: string, inviteMessage: string) => Promise<void>;
   onBlock: (userId: string) => Promise<void>;
   onUnblock: (userId: string) => Promise<void>;
   onReport: (userId: string, reason: string, details?: string | null) => Promise<void>;
@@ -34,6 +35,14 @@ const reasons = [
   "Spam",
   "Falsidade / Perfil fake",
   "Outro",
+];
+
+const inviteSuggestions = [
+  "Oi! Vi seu perfil e achei você interessante. Podemos conversar no privado?",
+  "Olá! Gostei do seu perfil e queria te conhecer melhor. Aceita conversar?",
+  "Oi, tudo bem? Vi você por aqui e quis te chamar para conversar.",
+  "Olá! Achei seu perfil muito legal. Topa bater um papo comigo?",
+  "Oi! Passei pelo seu perfil e gostei bastante. Podemos conversar em particular?",
 ];
 
 const UserProfileModal = ({
@@ -51,11 +60,12 @@ const UserProfileModal = ({
   const [reason, setReason] = useState(reasons[0]);
   const [details, setDetails] = useState("");
 
-  // ✅ se já existe conversa privada, não mostrar "Convidar"
   const [hasConversation, setHasConversation] = useState<boolean>(false);
-
-  // ✅ zoom de foto
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
+
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteMessage, setInviteMessage] = useState(inviteSuggestions[0]);
+  const [sendingInvite, setSendingInvite] = useState(false);
 
   const safeUser = useMemo(() => user, [user]);
 
@@ -67,6 +77,10 @@ const UserProfileModal = ({
     setDetails("");
     setHasConversation(false);
     setZoomPhoto(null);
+
+    setInviteOpen(false);
+    setInviteMessage(inviteSuggestions[0]);
+    setSendingInvite(false);
 
     (async () => {
       try {
@@ -84,14 +98,19 @@ const UserProfileModal = ({
   if (!open || !safeUser) return null;
 
   const photoSrc = resolvePhotoUrl(safeUser.photo) || FALLBACK_AVATAR;
+  const remainingChars = 240 - inviteMessage.length;
 
   const handleInvite = async () => {
     try {
-      await onInviteChat(safeUser.id);
+      setSendingInvite(true);
+      await onInviteChat(safeUser.id, inviteMessage.trim());
       toast({ title: "Convite enviado!" });
+      setInviteOpen(false);
       onClose();
     } catch {
-      toast({ title: "Não foi possível enviar o convite", variant: "destructive" });
+      // o toast principal deve sair da página pai
+    } finally {
+      setSendingInvite(false);
     }
   };
 
@@ -126,10 +145,18 @@ const UserProfileModal = ({
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 px-4 pb-4">
       <div className="w-full max-w-md overflow-hidden rounded-[28px] border border-border bg-card shadow-xl">
         <div className="flex items-center justify-between border-b border-border px-5 py-5">
-          <p className="text-[20px] font-extrabold leading-none">Perfil</p>
+          <p className="text-[20px] font-extrabold leading-none">
+            {inviteOpen ? "Enviar convite" : "Perfil"}
+          </p>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              if (inviteOpen) {
+                setInviteOpen(false);
+                return;
+              }
+              onClose();
+            }}
             className="rounded-full p-2 text-foreground/90 transition hover:bg-muted"
             aria-label="Fechar"
             title="Fechar"
@@ -139,116 +166,174 @@ const UserProfileModal = ({
         </div>
 
         <div className="p-5">
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setZoomPhoto(photoSrc)}
-              className="shrink-0 rounded-full"
-              aria-label={`Ver foto de ${safeUser.name}`}
-              title={`Ver foto de ${safeUser.name}`}
-            >
-              <img
-                src={photoSrc}
-                alt={safeUser.name}
-                className="h-20 w-20 rounded-full border border-border object-cover"
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
-                }}
-              />
-            </button>
-
-            <div className="min-w-0">
-              <p className="truncate text-[18px] font-extrabold">{safeUser.name}</p>
-              <p className="text-[15px] text-muted-foreground">
-                {safeUser.age ? `${safeUser.age} anos` : "—"} · {safeUser.city || "—"}
-              </p>
-            </div>
-          </div>
-
-          {!reportOpen ? (
-            <div className="mt-6 flex flex-col gap-3">
-              {!hasConversation && (
-                <Button
-                  onClick={handleInvite}
-                  className="btn-large w-full rounded-2xl bg-[#356548] text-white hover:bg-[#2d573d]"
+          {!inviteOpen ? (
+            <>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setZoomPhoto(photoSrc)}
+                  className="shrink-0 rounded-full"
+                  aria-label={`Ver foto de ${safeUser.name}`}
+                  title={`Ver foto de ${safeUser.name}`}
                 >
-                  <MessageCircle className="mr-2 h-5 w-5" />
-                  Convidar para conversar
-                </Button>
-              )}
+                  <img
+                    src={photoSrc}
+                    alt={safeUser.name}
+                    className="h-20 w-20 rounded-full border border-border object-cover"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (img.src !== FALLBACK_AVATAR) img.src = FALLBACK_AVATAR;
+                    }}
+                  />
+                </button>
 
-              <Button
-                onClick={handleBlockToggle}
-                className={[
-                  "btn-large w-full rounded-2xl text-white",
-                  isBlocked
-                    ? "bg-[#b45309] hover:bg-[#92400e]"
-                    : "bg-red-600 hover:bg-red-700",
-                ].join(" ")}
-              >
-                {isBlocked ? (
-                  <>
-                    <ShieldCheck className="mr-2 h-5 w-5" />
-                    Desbloquear
-                  </>
-                ) : (
-                  <>
-                    <ShieldOff className="mr-2 h-5 w-5" />
-                    Bloquear
-                  </>
-                )}
-              </Button>
-
-              <Button
-                onClick={() => setReportOpen(true)}
-                className="btn-large w-full rounded-2xl bg-amber-500 text-white hover:bg-amber-600"
-              >
-                <Flag className="mr-2 h-5 w-5" />
-                Denunciar
-              </Button>
-            </div>
-          ) : (
-            <div className="mt-6">
-              <p className="mb-2 font-bold">Motivo da denúncia</p>
-
-              <div className="flex flex-col gap-2">
-                {reasons.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setReason(r)}
-                    className={`rounded-xl border px-4 py-3 text-left font-semibold ${reason === r
-                      ? "border-[#356548] bg-[#356548]/10"
-                      : "border-border hover:bg-muted"
-                      }`}
-                  >
-                    {r}
-                  </button>
-                ))}
+                <div className="min-w-0">
+                  <p className="truncate text-[18px] font-extrabold">{safeUser.name}</p>
+                  <p className="text-[15px] text-muted-foreground">
+                    {safeUser.age ? `${safeUser.age} anos` : "—"} · {safeUser.city || "—"}
+                  </p>
+                </div>
               </div>
 
-              <p className="mb-2 mt-4 font-bold">Detalhes (opcional)</p>
-              <textarea
-                value={details}
-                onChange={(e) => setDetails(e.target.value)}
-                className="min-h-[110px] w-full rounded-xl border border-border bg-background px-4 py-3 text-base"
-                placeholder="Descreva rapidamente o que aconteceu (se quiser)."
-              />
+              {!reportOpen ? (
+                <div className="mt-6 flex flex-col gap-3">
+                  {!hasConversation && (
+                    <Button
+                      onClick={() => setInviteOpen(true)}
+                      className="btn-large w-full rounded-2xl bg-[#356548] text-white hover:bg-[#2d573d]"
+                    >
+                      <MessageCircle className="mr-2 h-5 w-5" />
+                      Convidar para conversar
+                    </Button>
+                  )}
 
-              <div className="mt-4 flex gap-3">
+                  <Button
+                    onClick={handleBlockToggle}
+                    className={[
+                      "btn-large w-full rounded-2xl text-white",
+                      isBlocked
+                        ? "bg-[#b45309] hover:bg-[#92400e]"
+                        : "bg-red-600 hover:bg-red-700",
+                    ].join(" ")}
+                  >
+                    {isBlocked ? (
+                      <>
+                        <ShieldCheck className="mr-2 h-5 w-5" />
+                        Desbloquear
+                      </>
+                    ) : (
+                      <>
+                        <ShieldOff className="mr-2 h-5 w-5" />
+                        Bloquear
+                      </>
+                    )}
+                  </Button>
+
+                  <Button
+                    onClick={() => setReportOpen(true)}
+                    className="btn-large w-full rounded-2xl bg-amber-500 text-white hover:bg-amber-600"
+                  >
+                    <Flag className="mr-2 h-5 w-5" />
+                    Denunciar
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-6">
+                  <p className="mb-2 font-bold">Motivo da denúncia</p>
+
+                  <div className="flex flex-col gap-2">
+                    {reasons.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setReason(r)}
+                        className={`rounded-xl border px-4 py-3 text-left font-semibold ${reason === r
+                          ? "border-[#356548] bg-[#356548]/10"
+                          : "border-border hover:bg-muted"
+                          }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+
+                  <p className="mb-2 mt-4 font-bold">Detalhes (opcional)</p>
+                  <textarea
+                    value={details}
+                    onChange={(e) => setDetails(e.target.value)}
+                    className="min-h-[110px] w-full rounded-xl border border-border bg-background px-4 py-3 text-base"
+                    placeholder="Descreva rapidamente o que aconteceu (se quiser)."
+                  />
+
+                  <div className="mt-4 flex gap-3">
+                    <Button
+                      variant="outline"
+                      className="btn-large flex-1 rounded-2xl"
+                      onClick={() => setReportOpen(false)}
+                    >
+                      Voltar
+                    </Button>
+                    <Button
+                      className="btn-large flex-1 rounded-2xl bg-amber-500 text-white hover:bg-amber-600"
+                      onClick={handleReport}
+                    >
+                      Enviar denúncia
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div>
+              <p className="text-sm text-muted-foreground">
+                Escreva uma mensagem para acompanhar seu convite.
+              </p>
+
+              <div className="mt-4">
+                <textarea
+                  value={inviteMessage}
+                  onChange={(e) => setInviteMessage(e.target.value.slice(0, 240))}
+                  className="min-h-[120px] w-full rounded-2xl border border-border bg-background px-4 py-3 text-[15px] outline-none resize-none"
+                  placeholder="Escreva sua mensagem..."
+                  maxLength={240}
+                />
+                <div className="mt-2 text-right text-xs text-muted-foreground">
+                  {remainingChars} caracteres restantes
+                </div>
+              </div>
+
+              <div className="mt-5">
+                <p className="mb-3 font-bold">Sugestões</p>
+
+                <div className="flex flex-col gap-2">
+                  {inviteSuggestions.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() => setInviteMessage(suggestion)}
+                      className="rounded-xl border border-border bg-background px-4 py-3 text-left text-sm hover:bg-muted"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-5 flex gap-3">
                 <Button
                   variant="outline"
                   className="btn-large flex-1 rounded-2xl"
-                  onClick={() => setReportOpen(false)}
+                  onClick={() => setInviteOpen(false)}
+                  disabled={sendingInvite}
                 >
                   Voltar
                 </Button>
                 <Button
-                  className="btn-large flex-1 rounded-2xl bg-amber-500 text-white hover:bg-amber-600"
-                  onClick={handleReport}
+                  className="btn-large flex-1 rounded-2xl bg-[#356548] text-white hover:bg-[#2d573d]"
+                  onClick={handleInvite}
+                  disabled={sendingInvite}
                 >
-                  Enviar denúncia
+                  {sendingInvite ? "Enviando..." : "Enviar convite"}
                 </Button>
               </div>
             </div>

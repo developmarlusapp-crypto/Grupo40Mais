@@ -1,5 +1,6 @@
 // PATH: src/pages/app/Members.tsx
-import { useMemo, useState } from "react";
+
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, ChevronLeft, ChevronRight, Users2, ArrowLeft } from "lucide-react";
@@ -32,12 +33,20 @@ export default function Members() {
     const [gender, setGender] = useState<GenderFilter>("FEMININO");
     const [offset, setOffset] = useState(0);
     const limit = 24;
+    const fetchBatch = 48;
 
     usePresencePing(60_000);
 
     const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
     const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
     const [selectedMember, setSelectedMember] = useState<SelectedMemberUI | null>(null);
+
+    const [poolByPage, setPoolByPage] = useState<Record<number, MemberCard[]>>({});
+    const [fetchOffsetByPage, setFetchOffsetByPage] = useState<Record<number, number>>({});
+    const [hasMoreByPage, setHasMoreByPage] = useState<Record<number, boolean>>({});
+    const [loadingPool, setLoadingPool] = useState(false);
+
+    const page = Math.floor(offset / limit) + 1;
 
     const { data: invitesData, isFetching: isFetchingInvites } = useQuery({
         queryKey: ["invites"],
@@ -59,37 +68,27 @@ export default function Members() {
         return s;
     }, [sentPendingIds, hiddenIds]);
 
-    const queryKey = useMemo(() => ["members", gender, offset], [gender, offset]);
-
-    const { data, isLoading, isFetching, refetch } = useQuery({
-        queryKey,
-        queryFn: () => browseMembers({ genero: gender, limit, offset }),
-        staleTime: 15_000,
-        placeholderData: (prev) => prev,
-    });
-
-    const rawItems = data?.items ?? [];
-
-    const items = useMemo(() => {
-        return rawItems.filter((u) => !excludedIds.has(u.id));
-    }, [rawItems, excludedIds]);
-
-    const hasMore = data?.has_more ?? false;
-    const total = data?.total ?? 0;
-
-    const page = Math.floor(offset / limit) + 1;
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-    const visibleIds = useMemo(() => items.map((u) => u.id), [items]);
-    const { isOnline } = usePresence(visibleIds, 90_000);
-
-    const isPageTransitioning = isFetching || isFetchingInvites;
-    const canPrev = offset > 0 && !isPageTransitioning;
-    const canNext = hasMore && !isPageTransitioning;
-
     const selectedIsBlocked = useMemo(() => {
         if (!selectedMember) return false;
         return blockedIds.has(Number(selectedMember.id));
     }, [selectedMember, blockedIds]);
+
+    const currentPool = poolByPage[page] || [];
+
+    const items = useMemo(() => {
+        return currentPool.filter((u) => !excludedIds.has(u.id)).slice(0, limit);
+    }, [currentPool, excludedIds, limit]);
+
+    const filteredAvailableCount = useMemo(() => {
+        return currentPool.filter((u) => !excludedIds.has(u.id)).length;
+    }, [currentPool, excludedIds]);
+
+    const visibleIds = useMemo(() => items.map((u) => u.id), [items]);
+    const { isOnline } = usePresence(visibleIds, 90_000);
+
+    const canPrev = page > 1 && !loadingPool && !isFetchingInvites;
+    const canNext = (hasMoreByPage[page] ?? true) && !loadingPool && !isFetchingInvites;
+    const isPageTransitioning = loadingPool || isFetchingInvites;
 
     function avatarUrl(u: MemberCard) {
         const raw = u.foto_url || "";
@@ -106,25 +105,181 @@ export default function Members() {
         }
     }
 
-    const goNextPage = () => {
-        if (isPageTransitioning || !hasMore) return;
-        setOffset((v) => v + limit);
+    function resetPaginationState(nextGender?: GenderFilter) {
+        const g = nextGender ?? gender;
+        setPoolByPage({});
+        setFetchOffsetByPage({});
+        setHasMoreByPage({});
+        setOffset(0);
+        setHiddenIds(new Set());
+        void ensurePageFilled(1, g, new Set(), sentPendingIds, true);
+    }
+
+    async function fetchMoreForPage(
+        targetPage: number,
+        targetGender: GenderFilter,
+        replace = false
+    ) {
+        const currentFetchOffset = replace ? 0 : (fetchOffsetByPage[targetPage] ?? (targetPage - 1) * limit);
+        const alreadyHasMore = replace ? true : (hasMoreByPage[targetPage] ?? true);
+
+        if (!alreadyHasMore && !replace) return;
+
+        setLoadingPool(true);
+        try {
+            const res = await browseMembers({
+                genero: targetGender,
+                limit: fetchBatch,
+                offset: currentFetchOffset,
+            });
+
+            const incoming = res.items || [];
+
+            setPoolByPage((prev) => {
+                const base = replace ? [] : (prev[targetPage] || []);
+                const map = new Map<number, MemberCard>();
+
+                for (const item of base) map.set(item.id, item);
+                for (const item of incoming) map.set(item.id, item);
+
+                return {
+                    ...prev,
+                    [targetPage]: Array.from(map.values()),
+                };
+            });
+
+            setFetchOffsetByPage((prev) => ({
+                ...prev,
+                [targetPage]: currentFetchOffset + incoming.length,
+            }));
+
+            setHasMoreByPage((prev) => ({
+                ...prev,
+                [targetPage]: !!res.has_more,
+            }));
+        } finally {
+            setLoadingPool(false);
+        }
+    }
+
+    async function ensurePageFilled(
+        targetPage: number,
+        targetGender: GenderFilter = gender,
+        localHiddenIds: Set<number> = hiddenIds,
+        localSentPendingIds: Set<number> = sentPendingIds,
+        replace = false
+    ) {
+        let guard = 0;
+        let nextPool = replace ? [] : [...(poolByPage[targetPage] || [])];
+        let nextFetchOffset = replace
+            ? 0
+            : (fetchOffsetByPage[targetPage] ?? (targetPage - 1) * limit);
+        let nextHasMore = replace ? true : (hasMoreByPage[targetPage] ?? true);
+
+        while (guard < 10) {
+            guard += 1;
+
+            const visible = nextPool.filter(
+                (u) => !localHiddenIds.has(u.id) && !localSentPendingIds.has(u.id)
+            );
+
+            if (visible.length >= limit) break;
+            if (!nextHasMore) break;
+
+            const res = await browseMembers({
+                genero: targetGender,
+                limit: fetchBatch,
+                offset: nextFetchOffset,
+            });
+
+            const incoming = res.items || [];
+            const map = new Map<number, MemberCard>();
+
+            for (const item of nextPool) map.set(item.id, item);
+            for (const item of incoming) map.set(item.id, item);
+
+            nextPool = Array.from(map.values());
+            nextFetchOffset += incoming.length;
+            nextHasMore = !!res.has_more;
+        }
+
+        setPoolByPage((prev) => ({
+            ...prev,
+            [targetPage]: nextPool,
+        }));
+
+        setFetchOffsetByPage((prev) => ({
+            ...prev,
+            [targetPage]: nextFetchOffset,
+        }));
+
+        setHasMoreByPage((prev) => ({
+            ...prev,
+            [targetPage]: nextHasMore,
+        }));
+    }
+
+    useEffect(() => {
+        let cancelled = false;
+
+        (async () => {
+            if ((poolByPage[page] || []).length > 0) return;
+            if (cancelled) return;
+            await ensurePageFilled(page);
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page]);
+
+    useEffect(() => {
+        let cancelled = false;
+
+        (async () => {
+            if (cancelled) return;
+            if (filteredAvailableCount >= limit) return;
+            await ensurePageFilled(page);
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page, filteredAvailableCount, sentPendingIds, hiddenIds]);
+
+    const totalPages = useMemo(() => {
+        const knownPages = Object.keys(hasMoreByPage).length;
+        return Math.max(page, knownPages || 1);
+    }, [hasMoreByPage, page]);
+
+    const visibleCount = items.length;
+
+    const goNextPage = async () => {
+        if (isPageTransitioning) return;
+
+        const nextPage = page + 1;
+        setOffset((nextPage - 1) * limit);
+
+        if ((poolByPage[nextPage] || []).length === 0) {
+            await ensurePageFilled(nextPage);
+        }
     };
 
     const goPrevPage = () => {
-        if (isPageTransitioning || offset === 0) return;
-        setOffset((v) => Math.max(0, v - limit));
+        if (isPageTransitioning || page === 1) return;
+        const prevPage = page - 1;
+        setOffset((prevPage - 1) * limit);
     };
 
-    async function onInvite(userId: number) {
-        setHiddenIds((prev) => {
-            const next = new Set(prev);
-            next.add(userId);
-            return next;
-        });
+    async function onInvite(userId: number, inviteMessage: string) {
+        const nextHidden = new Set(hiddenIds);
+        nextHidden.add(userId);
+        setHiddenIds(nextHidden);
 
         try {
-            await createInvite(userId);
+            await createInvite(userId, inviteMessage);
 
             toast({
                 title: "Convite enviado ✅",
@@ -133,7 +288,21 @@ export default function Members() {
 
             qc.invalidateQueries({ queryKey: ["invites"] });
             setSelectedMember(null);
+
+            await ensurePageFilled(page, gender, nextHidden, sentPendingIds);
         } catch (e: any) {
+            if (e instanceof ApiError && e.status === 409) {
+                toast({
+                    title: "Convite já estava pendente",
+                    description: "Aguardando a pessoa aceitar ou rejeitar.",
+                });
+                qc.invalidateQueries({ queryKey: ["invites"] });
+                setSelectedMember(null);
+
+                await ensurePageFilled(page, gender, nextHidden, sentPendingIds);
+                return;
+            }
+
             setHiddenIds((prev) => {
                 const next = new Set(prev);
                 next.delete(userId);
@@ -141,21 +310,12 @@ export default function Members() {
             });
 
             if (e instanceof ApiError) {
-                if (e.status === 409) {
-                    toast({
-                        title: "Convite já estava pendente",
-                        description: "Aguardando a pessoa aceitar ou rejeitar.",
-                    });
-                    qc.invalidateQueries({ queryKey: ["invites"] });
-                    return;
-                }
-
                 toast({
                     title: "Erro",
                     description: e.message || "Não foi possível enviar o convite.",
                     variant: "destructive",
                 });
-                return;
+                throw e;
             }
 
             toast({
@@ -163,6 +323,7 @@ export default function Members() {
                 description: "Não foi possível enviar o convite.",
                 variant: "destructive",
             });
+            throw e;
         }
     }
 
@@ -207,7 +368,6 @@ export default function Members() {
     return (
         <div className="min-h-screen bg-background pb-24">
             <div className="max-w-lg mx-auto">
-                {/* Header */}
                 <div className="bg-[#356548] text-white px-4 h-[72px] flex items-center justify-between">
                     <div className="flex items-center gap-3">
                         <button
@@ -228,7 +388,7 @@ export default function Members() {
                             type="button"
                             onClick={() => {
                                 if (isPageTransitioning) return;
-                                refetch();
+                                resetPaginationState();
                             }}
                             className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 transition disabled:opacity-50"
                             aria-label="Atualizar membros"
@@ -241,14 +401,13 @@ export default function Members() {
                 </div>
 
                 <div className="px-4 pt-5">
-                    {/* Filtros */}
                     <div className="mb-5 grid grid-cols-2 gap-3">
                         <button
                             type="button"
                             onClick={() => {
                                 if (isPageTransitioning) return;
                                 setGender("MASCULINO");
-                                setOffset(0);
+                                resetPaginationState("MASCULINO");
                             }}
                             disabled={isPageTransitioning}
                             className={[
@@ -266,7 +425,7 @@ export default function Members() {
                             onClick={() => {
                                 if (isPageTransitioning) return;
                                 setGender("FEMININO");
-                                setOffset(0);
+                                resetPaginationState("FEMININO");
                             }}
                             disabled={isPageTransitioning}
                             className={[
@@ -280,22 +439,20 @@ export default function Members() {
                         </button>
                     </div>
 
-                    {/* Info */}
                     <div className="mb-4 flex items-center gap-2">
                         <Users2 className="h-4 w-4 text-[#5b2b86]" />
                         <p className="text-sm font-semibold text-muted-foreground">
-                            {isLoading ? "Carregando membros..." : `${total} encontrados`}
+                            {loadingPool && items.length === 0 ? "Carregando membros..." : `${visibleCount} nesta página`}
                         </p>
                     </div>
 
-                    {/* Grid */}
-                    {isLoading ? (
+                    {loadingPool && items.length === 0 ? (
                         <div className="text-sm text-muted-foreground">Carregando membros...</div>
                     ) : items.length === 0 ? (
                         <div className="rounded-2xl bg-muted/35 px-4 py-4 text-sm text-muted-foreground">
                             <p className="font-medium">Nenhum membro disponível no momento.</p>
                             <p className="mt-1 text-xs text-muted-foreground/80">
-                                Ou você já enviou convite para todos desta página.
+                                Você já pode ter convidado todos os membros disponíveis para este filtro.
                             </p>
                         </div>
                     ) : (
@@ -360,7 +517,6 @@ export default function Members() {
                         </div>
                     )}
 
-                    {/* Paginação */}
                     <div className="pt-8 pb-4">
                         <div className="grid gap-2">
                             <div className="grid grid-cols-2 gap-2">
@@ -413,7 +569,7 @@ export default function Members() {
                         : null
                 }
                 isBlocked={selectedIsBlocked}
-                onInviteChat={(userId) => onInvite(Number(userId))}
+                onInviteChat={(userId, inviteMessage) => onInvite(Number(userId), inviteMessage)}
                 onBlock={onBlock}
                 onUnblock={onUnblock}
                 onReport={onReport}

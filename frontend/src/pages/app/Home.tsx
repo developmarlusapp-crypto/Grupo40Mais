@@ -1,7 +1,8 @@
 // PATH: src/pages/app/Home.tsx
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, MoreVertical, Search, Users2, X } from "lucide-react";
+import { Check, Search, Users2, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { FALLBACK_AVATAR } from "@/lib/avatar";
@@ -29,6 +30,7 @@ type InviteUI = {
   photo: string;
   age: number;
   city: string;
+  inviteMessage: string;
 };
 
 type ConversationUI = {
@@ -50,6 +52,9 @@ type CommunityUserUI = {
   photo: string;
 };
 
+const COMMUNITY_TARGET = 5;
+const COMMUNITY_FETCH_BATCH = 24;
+
 const Home = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -59,11 +64,17 @@ const Home = () => {
   const [sentPendingIds, setSentPendingIds] = useState<Set<number>>(new Set());
   const [convos, setConvos] = useState<PrivateConversationItem[]>([]);
   const [communityMembers, setCommunityMembers] = useState<MemberCard[]>([]);
+  const [communityFetchOffset, setCommunityFetchOffset] = useState(0);
+  const [communityHasMore, setCommunityHasMore] = useState(true);
+
   const [loading, setLoading] = useState(true);
+  const [communityLoading, setCommunityLoading] = useState(false);
+
   const [selectedCommunityUser, setSelectedCommunityUser] = useState<CommunityUserUI | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<number>>(new Set());
 
   const inFlightRef = useRef(false);
+  const communityFillRef = useRef(false);
 
   usePresencePing(60_000);
 
@@ -86,64 +97,42 @@ const Home = () => {
     }
   };
 
-  const reload = async () => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-
-    try {
-      const [inv, cs, membersRes] = await Promise.all([
-        listInvites(),
-        listPrivateConversations(),
-        browseMembers({
-          genero: preferredGender,
-          limit: 8,
-          offset: 0,
-        }),
-      ]);
-
-      setReceivedInvites(inv.received_pending || []);
-      setSentPendingIds(new Set((inv.sent_pending || []).map((x) => x.to_user_id)));
-      setConvos(cs.items || []);
-      setCommunityMembers(membersRes.items || []);
-    } catch (e) {
-      const msg = e instanceof ApiError ? e.detail : "Erro ao carregar mensagens";
-      toast({ title: msg, variant: "destructive" });
-    } finally {
-      setLoading(false);
-      inFlightRef.current = false;
-    }
+  const resetCommunityPool = () => {
+    setCommunityMembers([]);
+    setCommunityFetchOffset(0);
+    setCommunityHasMore(true);
   };
 
-  useEffect(() => {
-    let alive = true;
+  const mergeUniqueMembers = (base: MemberCard[], incoming: MemberCard[]) => {
+    const map = new Map<number, MemberCard>();
+    for (const item of base) map.set(item.id, item);
+    for (const item of incoming) map.set(item.id, item);
+    return Array.from(map.values());
+  };
 
-    async function tick() {
-      if (!alive) return;
-      if (document.visibilityState !== "visible") return;
-      await reload();
+  const fetchMoreCommunityMembers = async (replace = false) => {
+    if (communityLoading) return;
+
+    setCommunityLoading(true);
+    try {
+      const offsetToUse = replace ? 0 : communityFetchOffset;
+      const res = await browseMembers({
+        genero: preferredGender,
+        limit: COMMUNITY_FETCH_BATCH,
+        offset: offsetToUse,
+      });
+
+      const incoming = res.items || [];
+
+      setCommunityMembers((prev) =>
+        replace ? incoming : mergeUniqueMembers(prev, incoming)
+      );
+      setCommunityFetchOffset(offsetToUse + incoming.length);
+      setCommunityHasMore(!!res.has_more);
+    } finally {
+      setCommunityLoading(false);
     }
-
-    tick();
-    loadBlocks();
-
-    const interval = setInterval(tick, 10_000);
-
-    const onVis = () => {
-      if (document.visibilityState === "visible") {
-        tick();
-        loadBlocks();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVis);
-
-    return () => {
-      alive = false;
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preferredGender]);
+  };
 
   const pendingInvites: InviteUI[] = useMemo(() => {
     return (receivedInvites || []).map((inv) => {
@@ -172,6 +161,7 @@ const Home = () => {
         photo,
         age,
         city,
+        inviteMessage: inv.invite_message || "",
       };
     });
   }, [receivedInvites]);
@@ -209,7 +199,6 @@ const Home = () => {
       };
     });
 
-    // ✅ deduplica por participante e mantém a conversa mais recente
     const byParticipant = new Map<string, ConversationUI>();
 
     for (const conv of mapped) {
@@ -235,6 +224,22 @@ const Home = () => {
     });
   }, [convos]);
 
+  const communityExcludedIds = useMemo(() => {
+    const hiddenIds = new Set<number>();
+
+    pendingInvites.forEach((x) => hiddenIds.add(Number(x.fromUserId)));
+    activeConvos.forEach((x) => hiddenIds.add(Number(x.participantId)));
+    sentPendingIds.forEach((id) => hiddenIds.add(Number(id)));
+
+    return hiddenIds;
+  }, [pendingInvites, activeConvos, sentPendingIds]);
+
+  const previewMembers = useMemo(() => {
+    return communityMembers
+      .filter((m) => !communityExcludedIds.has(m.id))
+      .slice(0, COMMUNITY_TARGET);
+  }, [communityMembers, communityExcludedIds]);
+
   const visibleIds = useMemo(() => {
     const ids = new Set<number>();
 
@@ -247,15 +252,122 @@ const Home = () => {
 
   const { isOnline } = usePresence(visibleIds, 90_000);
 
-  const previewMembers = useMemo(() => {
-    const hiddenIds = new Set<number>();
+  const ensureCommunityFilled = async () => {
+    if (communityFillRef.current) return;
+    communityFillRef.current = true;
 
-    pendingInvites.forEach((x) => hiddenIds.add(Number(x.fromUserId)));
-    activeConvos.forEach((x) => hiddenIds.add(Number(x.participantId)));
-    sentPendingIds.forEach((id) => hiddenIds.add(Number(id)));
+    try {
+      let guard = 0;
+      let localMembers = [...communityMembers];
+      let localOffset = communityFetchOffset;
+      let localHasMore = communityHasMore;
 
-    return communityMembers.filter((m) => !hiddenIds.has(m.id)).slice(0, 5);
-  }, [communityMembers, pendingInvites, activeConvos, sentPendingIds]);
+      while (guard < 10) {
+        guard += 1;
+
+        const visible = localMembers
+          .filter((m) => !communityExcludedIds.has(m.id))
+          .slice(0, COMMUNITY_TARGET);
+
+        if (visible.length >= COMMUNITY_TARGET) break;
+        if (!localHasMore) break;
+
+        const res = await browseMembers({
+          genero: preferredGender,
+          limit: COMMUNITY_FETCH_BATCH,
+          offset: localOffset,
+        });
+
+        const incoming = res.items || [];
+        localMembers = mergeUniqueMembers(localMembers, incoming);
+        localOffset += incoming.length;
+        localHasMore = !!res.has_more;
+      }
+
+      setCommunityMembers(localMembers);
+      setCommunityFetchOffset(localOffset);
+      setCommunityHasMore(localHasMore);
+    } finally {
+      communityFillRef.current = false;
+    }
+  };
+
+  const reload = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+
+    try {
+      const [inv, cs] = await Promise.all([
+        listInvites(),
+        listPrivateConversations(),
+      ]);
+
+      setReceivedInvites(inv.received_pending || []);
+      setSentPendingIds(new Set((inv.sent_pending || []).map((x) => x.to_user_id)));
+      setConvos(cs.items || []);
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.detail : "Erro ao carregar mensagens";
+      toast({ title: msg, variant: "destructive" });
+    } finally {
+      setLoading(false);
+      inFlightRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    let alive = true;
+
+    async function boot() {
+      if (!alive) return;
+      await reload();
+      await loadBlocks();
+      resetCommunityPool();
+    }
+
+    boot();
+
+    const interval = setInterval(async () => {
+      if (!alive) return;
+      if (document.visibilityState !== "visible") return;
+      await reload();
+      await loadBlocks();
+    }, 10_000);
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        void reload();
+        void loadBlocks();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVis);
+
+    return () => {
+      alive = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferredGender]);
+
+  useEffect(() => {
+    resetCommunityPool();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferredGender]);
+
+  useEffect(() => {
+    if (communityMembers.length === 0 && communityHasMore) {
+      void fetchMoreCommunityMembers(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [communityMembers.length, communityHasMore, preferredGender]);
+
+  useEffect(() => {
+    if (previewMembers.length < COMMUNITY_TARGET && communityHasMore) {
+      void ensureCommunityFilled();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewMembers.length, communityExcludedIds, communityHasMore, preferredGender]);
 
   const formatTime = (ts?: string) => {
     if (!ts) return "";
@@ -272,7 +384,7 @@ const Home = () => {
     name: string;
     photo: string;
     age: number;
-    city: string;
+    city: number | string;
   }) => {
     const fresh = await listPrivateConversations();
     const match = (fresh.items || []).find(
@@ -330,7 +442,7 @@ const Home = () => {
     }
   };
 
-  const onInviteChat = async (userId: string) => {
+  const onInviteChat = async (userId: string, inviteMessage: string) => {
     try {
       const userIdNum = Number(userId);
 
@@ -340,12 +452,32 @@ const Home = () => {
         return next;
       });
 
-      await createInvite(userIdNum);
+      await createInvite(userIdNum, inviteMessage);
 
       toast({ title: "Convite enviado ✅" });
       setSelectedCommunityUser(null);
+
       await reload();
+      await ensureCommunityFilled();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setSentPendingIds((prev) => {
+          const next = new Set(prev);
+          next.add(Number(userId));
+          return next;
+        });
+
+        toast({
+          title: "Convite já estava pendente",
+          description: "Esse usuário já tinha um convite pendente e foi removido da lista.",
+        });
+        setSelectedCommunityUser(null);
+
+        await reload();
+        await ensureCommunityFilled();
+        return;
+      }
+
       setSentPendingIds((prev) => {
         const next = new Set(prev);
         next.delete(Number(userId));
@@ -354,6 +486,7 @@ const Home = () => {
 
       const msg = e instanceof ApiError ? e.detail : "Erro ao enviar convite";
       toast({ title: msg, variant: "destructive" });
+      throw e;
     }
   };
 
@@ -447,6 +580,12 @@ const Home = () => {
                   <p className="text-xs text-muted-foreground truncate">
                     {inv.age ? `${inv.age} anos` : "—"} · {inv.city || "—"}
                   </p>
+
+                  {inv.inviteMessage ? (
+                    <p className="mt-1 text-xs text-foreground/80 line-clamp-2">
+                      “{inv.inviteMessage}”
+                    </p>
+                  ) : null}
                 </div>
 
                 <button
@@ -499,7 +638,7 @@ const Home = () => {
 
           {previewMembers.length === 0 ? (
             <div className="mt-5 rounded-2xl border border-[#f1dfd1] bg-white/80 px-4 py-4 text-[15px] text-[#7b7280]">
-              {loading ? "Carregando membros..." : "Nenhum membro disponível agora."}
+              {loading || communityLoading ? "Carregando membros..." : "Nenhum membro disponível agora."}
             </div>
           ) : (
             <>
