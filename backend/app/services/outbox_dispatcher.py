@@ -24,15 +24,23 @@ def _compute_backoff_seconds(attempts: int) -> int:
     return table[idx]
 
 
+def _resolve_webhook(event_type: str) -> Optional[str]:
+    if event_type == "user.created":
+        webhook = (settings.N8N_WEBHOOK_USER_CREATED or "").strip()
+        return webhook or None
+
+    if event_type == "private_chat_invite.created":
+        webhook = (settings.N8N_WEBHOOK_PRIVATE_CHAT_INVITE_CREATED or "").strip()
+        return webhook or None
+
+    return None
+
+
 def dispatch_pending_events(db: Session, limit: int = 20) -> int:
     """
-    Envia eventos PENDING para o N8N_WEBHOOK_USER_CREATED.
+    Envia eventos PENDING para o webhook correto conforme o event_type.
     Retorna quantos eventos foram enviados com sucesso (SENT).
     """
-    webhook = (settings.N8N_WEBHOOK_USER_CREATED or "").strip()
-    if not webhook:
-        return 0
-
     now = datetime.utcnow()
 
     rows = (
@@ -50,6 +58,10 @@ def dispatch_pending_events(db: Session, limit: int = 20) -> int:
     sent_count = 0
 
     for row in rows:
+        webhook = _resolve_webhook(row.event_type)
+        if not webhook:
+            continue
+
         # “trava” simples: marca como PROCESSING pra evitar 2 loops pegarem o mesmo
         row.status = "PROCESSING"
         db.add(row)

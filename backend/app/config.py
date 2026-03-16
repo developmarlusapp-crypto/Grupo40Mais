@@ -24,8 +24,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "*"
 
     # ✅ webhook do n8n para "novo cadastro"
-    # Ex: https://n8n.seudominio/webhook/xxxx
     N8N_WEBHOOK_USER_CREATED: str | None = None
+
+    # ✅ NOVO – webhook para convite de chat privado
+    N8N_WEBHOOK_PRIVATE_CHAT_INVITE_CREATED: str | None = None
 
     # ✅ retenção para limpeza da outbox (em dias)
     OUTBOX_RETENTION_DAYS: int = 30

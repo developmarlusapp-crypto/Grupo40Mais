@@ -36,6 +36,7 @@ from app.services.chat_suggestions_service import get_suggestions
 
 from app.schemas.chat_reactions import ReactRequest
 from app.services.message_reactions_service import toggle_reaction, get_reactions_summary
+from app.services.outbox_private_chat_events import enqueue_private_chat_invite_created
 from fastapi import Form
 
 router = APIRouter(prefix="/chat/private", tags=["Chat - Private"])
@@ -116,6 +117,18 @@ def create_invite(
     db.add(inv)
     db.commit()
     db.refresh(inv)
+
+    # ✅ NOVO – enfileira evento para webhook/n8n/WhatsApp
+    # Não quebra o fluxo do convite se o enqueue falhar
+    try:
+        enqueue_private_chat_invite_created(
+            db=db,
+            invite=inv,
+            from_user=user,
+            to_user=target,
+        )
+    except Exception:
+        pass
 
     return PrivateInviteResponse(
         id=inv.id,
