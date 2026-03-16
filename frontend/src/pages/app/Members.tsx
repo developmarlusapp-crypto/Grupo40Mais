@@ -55,6 +55,58 @@ export default function Members() {
         refetchInterval: 15_000,
     });
 
+    const { data: maleCount = 0 } = useQuery({
+        queryKey: ["members-count", "MASCULINO"],
+        queryFn: async () => {
+            const res = await browseMembers({
+                genero: "MASCULINO",
+                limit: 1,
+                offset: 0,
+            });
+
+            const total =
+                typeof (res as any)?.total === "number"
+                    ? (res as any).total
+                    : typeof (res as any)?.count === "number"
+                        ? (res as any).count
+                        : typeof (res as any)?.total_items === "number"
+                            ? (res as any).total_items
+                            : Array.isArray((res as any)?.items)
+                                ? (res as any).items.length
+                                : 0;
+
+            return total;
+        },
+        staleTime: 30_000,
+        refetchInterval: 30_000,
+    });
+
+    const { data: femaleCount = 0 } = useQuery({
+        queryKey: ["members-count", "FEMININO"],
+        queryFn: async () => {
+            const res = await browseMembers({
+                genero: "FEMININO",
+                limit: 1,
+                offset: 0,
+            });
+
+            const total =
+                typeof (res as any)?.total === "number"
+                    ? (res as any).total
+                    : typeof (res as any)?.count === "number"
+                        ? (res as any).count
+                        : typeof (res as any)?.total_items === "number"
+                            ? (res as any).total_items
+                            : Array.isArray((res as any)?.items)
+                                ? (res as any).items.length
+                                : 0;
+
+            return total;
+        },
+        staleTime: 30_000,
+        refetchInterval: 30_000,
+    });
+
     const sentPendingIds = useMemo(() => {
         const ids = new Set<number>();
         for (const inv of invitesData?.sent_pending ?? []) ids.add(inv.to_user_id);
@@ -389,6 +441,8 @@ export default function Members() {
                             onClick={() => {
                                 if (isPageTransitioning) return;
                                 resetPaginationState();
+                                qc.invalidateQueries({ queryKey: ["members-count", "MASCULINO"] });
+                                qc.invalidateQueries({ queryKey: ["members-count", "FEMININO"] });
                             }}
                             className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 transition disabled:opacity-50"
                             aria-label="Atualizar membros"
@@ -417,7 +471,7 @@ export default function Members() {
                                     : "border-border bg-card text-foreground",
                             ].join(" ")}
                         >
-                            Masculino
+                            Masculino ({maleCount})
                         </button>
 
                         <button
@@ -435,7 +489,7 @@ export default function Members() {
                                     : "border-border bg-card text-foreground",
                             ].join(" ")}
                         >
-                            Feminino
+                            Feminino ({femaleCount})
                         </button>
                     </div>
 
